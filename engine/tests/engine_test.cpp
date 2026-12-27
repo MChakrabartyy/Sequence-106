@@ -1,0 +1,389 @@
+#include "s106/capture.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <random>
+
+using namespace s106;
+
+static int failures = 0;
+#define CHECK(expression)                                                    \
+  do {                                                                       \
+    if (!(expression)) {                                                     \
+      if (++failures < 30)                                                   \
+        std::printf("%s:%d: %s\n", __FILE__, __LINE__, #expression);         \
+    }                                                                        \
+  } while (0)
+
+static std::int64_t dec(const char* text) { return parse_decimal(text).value(); }
+static bool has(const std::string& text, const char* part) {
+  return text.find(part) != std::string::npos;
+}
+
+// The first gap, or an empty one when the check before this has already failed.
+static Gap gap_of(const Report& report) { return report.gaps.empty() ? Gap{} : report.gaps[0]; }
+
+static void check_text(Capture& capture, const std::string& text) {
+  capture.feed(text);
+  capture.finish();
+}
+
+static const char* const kExample[] = {
+    "seq,time_ms,action,side,price,size\n",
+    "101,1000,empty,,,\n101,1000,add,offer,100.03,40\n",
+    "102,2000,add,offer,100.05,60\n",
+    "103,3000,add,bid,99.98,70\n",
+    "104,4000,add,bid,100.00,50\n",
+    "105,5000,fill,bid,100.00,20\n",
+    "106,6000,cancel,bid,100.00,30\n",
+    "107,7000,add,offer,100.02,25\n"};
+
+static std::string example(int without = 0) {
+  std::string text;
+  for (int i = 0; i < 8; ++i)
+    if (i == 0 || 100 + i != without) text += kExample[i];
+  return text;
+}
+
+static void decimals() {
+  CHECK(dec("100.03") == 10'003'000'000);
+  CHECK(format_decimal(dec("0.00100000")) == "0.001");
+  CHECK(format_decimal(dec("-20")) == "-20");
+  CHECK(dec("1.000000000") == dec("1"));
+  for (const char* bad : {"", ".", "-", "1.2.3", "1e5", " 1", "0.000000001", "99999999999999"})
+    CHECK(!parse_decimal(bad));
+}
+
+static void complete_example() {
+  Capture capture;
+  check_text(capture, example());
+  CHECK(capture.trust() == Trust::Trusted);
+  CHECK(capture.report().received == 7);
+  CHECK(capture.report().gaps.empty());
+  CHECK(capture.at(6).trusted().spread() == dec("0.04"));
+  CHECK(capture.at(3).trusted().spread() == dec("0.03"));  // stepping back
+  CHECK(has(report_json(capture), "\"trusted_share\":1.000000"));
+}
+
+static void lost_106() {
+  Capture capture;
+  check_text(capture, example(106));
+  const Report report = capture.report();
+  CHECK(capture.trust() == Trust::InDoubt);
+  CHECK(report.received == 6 && report.missing == 1 && report.in_doubt == 1);
+  CHECK(report.trusted_through == 105u);
+  CHECK(report.gaps.size() == 1);
+  CHECK(gap_of(report).first == 106 && gap_of(report).last == 106);
+  CHECK(gap_of(report).found_at == 107 && !gap_of(report).repaired_index);
+  CHECK(report.doubt_ms == 2000);
+  const Replayer& end = capture.at(5);
+  CHECK(end.trusted().spread() == dec("0.03"));
+  CHECK(end.assumed().spread() == dec("0.02"));
+  CHECK(has(find_json(capture, 106), "\"gap\":{\"cause\":\"missing\""));
+  CHECK(has(find_json(capture, 105), "\"index\":4,\"matches\":1"));
+  const std::string sound = capture.sound();
+  CHECK(has(sound, "105,") && !has(sound, "107,"));
+}
+
+static void csv_rules() {
+  Capture repeated;
+  check_text(repeated, example() + "107,7000,add,offer,100.02,25\n105,8000,add,bid,1,1\n");
+  CHECK(repeated.report().ignored == 2);
+  CHECK(repeated.trust() == Trust::Trusted);
+
+  Capture impossible;
+  check_text(impossible, example(104));
+  CHECK(impossible.report().gaps.size() == 1);
+
+  Capture below_zero;
+  check_text(below_zero, example() + "108,8000,add,bid,99,1\n108,8000,cancel,bid,99.98,71\n");
+  CHECK(below_zero.report().gaps.size() == 1);
+  CHECK(gap_of(below_zero.report()).cause == Cause::Impossible);
+  CHECK(below_zero.at(7).trusted().bids().size() == 1);  // nothing half applied
+
+  Capture no_start;
+  check_text(no_start, "seq,action,side,price,size\r\n1,set,bid,10,1\r\n2,set,bid,10,2");
+  CHECK(no_start.trust() == Trust::NoSnapshot);
+  CHECK(no_start.report().in_doubt == 2);
+  CHECK(has(report_json(no_start), "\"trusted_share\":0.000000"));
+
+  Capture bad;
+  check_text(bad, example() + "x,1,add,bid,1,1\n108,1,add,bid,0.000000001,1\n");
+  CHECK(bad.unreadable() == 2 && bad.first_unreadable_line() == 10);
+
+  Capture nonsense;
+  check_text(nonsense, "hello\nworld\n");
+  CHECK(nonsense.entries().empty() && nonsense.unreadable() == 2);
+  CHECK(has(report_json(nonsense), "\"format\":\"unknown\""));
+  Capture nothing;
+  check_text(nothing, "");
+  CHECK(has(report_json(nothing), "\"received\":0"));
+  CHECK(book_json(nothing, 0, 5) == "null");
+}
+
+// The worked example in Kraken's documentation, with its published checksum.
+static void kraken_published_checksum() {
+  Capture capture;
+  check_text(capture, R"({"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD","bids":[{"price":45283.5,"qty":0.1},{"price":45283.4,"qty":1.54582015},{"price":45282.1,"qty":0.1},{"price":45281.0,"qty":0.1},{"price":45280.3,"qty":1.54592586},{"price":45279.0,"qty":7.99e-2},{"price":45277.6,"qty":0.03310103},{"price":45277.5,"qty":0.3},{"price":45277.3,"qty":1.54602737},{"price":45276.6,"qty":0.15445238}],"asks":[{"price":45285.2,"qty":0.001},{"price":45286.4,"qty":1.54571953},{"price":45286.6,"qty":1.54571109},{"price":45289.6,"qty":1.5456091100},{"price":45290.2,"qty":0.1589066},{"price":45291.8,"qty":1.54553491},{"price":45294.7,"qty":0.04454749},{"price":45296.1,"qty":0.3538},{"price":45297.5,"qty":0.09945542},{"price":45299.5,"qty":0.18772827}],"checksum":3310070434}]})");
+  CHECK(capture.trust() == Trust::Trusted);
+  CHECK(capture.report().gaps.empty());
+}
+
+static void coinbase_connection() {
+  const std::string open =
+      R"({"channel":"l2_data","timestamp":"2026-12-24T00:00:01.5Z","sequence_num":0,"events":[{"type":"snapshot","product_id":"A-B","updates":[{"side":"bid","price_level":"10","new_quantity":"1"},{"side":"offer","price_level":"11","new_quantity":"1"}]}]})"
+      "\n";
+  const auto other = [](int seq) {
+    return R"({"channel":"heartbeats","timestamp":"2026-12-24T00:00:02Z","sequence_num":)" +
+           std::to_string(seq) + "}\n";
+  };
+  Capture capture;
+  check_text(capture, open + other(1) + other(2) + open + other(1));
+  CHECK(capture.trust() == Trust::Trusted);
+  CHECK(capture.report().gaps.size() == 1);
+  CHECK(gap_of(capture.report()).cause == Cause::Restart);
+  CHECK(gap_of(capture.report()).repaired_index == 3u);
+  CHECK(capture.report().missing == 0);
+  CHECK(capture.entries()[0].message.time_ms == 1'798'070'401'500);
+
+  // The new connection may speak before its snapshot arrives.
+  Capture late;
+  check_text(late, open + other(1) + other(0) + other(1) + open);
+  CHECK(late.report().gaps.size() >= 1 && late.trust() == Trust::Trusted);
+  CHECK(late.report().missing == 0);
+
+  Capture absent("C-D");
+  check_text(absent, open);
+  CHECK(absent.markets().size() == 1 && absent.trust() == Trust::NoSnapshot);
+}
+
+// A made-up market, written the way each exchange would send it.
+struct Market {
+  std::mt19937 random;
+  Book book;
+  std::vector<Change> step() {
+    std::vector<Change> changes;
+    for (unsigned n = 1 + random() % 3; n > 0; --n) {
+      const Side side = random() % 2 ? Side::Bid : Side::Offer;
+      const std::int64_t price =
+          ((side == Side::Bid ? 1000 : 1015) + static_cast<std::int64_t>(random() % 14)) *
+          10'000'000;
+      const Change change{side, true, price, static_cast<std::int64_t>(random() % 5) * 25'000'000};
+      changes.push_back(change);
+      book.apply(change);
+    }
+    return changes;
+  }
+};
+
+static std::vector<Change> levels_of(const Book& book) {
+  std::vector<Change> all;
+  for (const auto& [price, size] : book.bids()) all.push_back({Side::Bid, true, price, size});
+  for (const auto& [price, size] : book.offers()) all.push_back({Side::Offer, true, price, size});
+  return all;
+}
+
+static std::string coinbase_line(std::uint64_t seq, bool snapshot, const std::vector<Change>& all) {
+  std::string updates;
+  for (const Change& c : all) {
+    if (!updates.empty()) updates += ',';
+    updates += std::string(R"({"side":")") + (c.side == Side::Bid ? "bid" : "offer") +
+               R"(","price_level":")" + format_decimal(c.price) + R"(","new_quantity":")" +
+               format_decimal(c.size) + "\"}";
+  }
+  return R"({"channel":"l2_data","timestamp":"2026-12-24T00:00:00Z","sequence_num":)" +
+         std::to_string(seq) + R"(,"events":[{"type":")" + (snapshot ? "snapshot" : "update") +
+         R"(","product_id":"A-B","updates":[)" + updates + "]}]}\n";
+}
+
+static std::string pairs(const std::vector<Change>& all, Side side) {
+  std::string out;
+  for (const Change& c : all) {
+    if (c.side != side) continue;
+    if (!out.empty()) out += ',';
+    out += "[\"" + format_decimal(c.price) + "\",\"" + format_decimal(c.size) + "\"]";
+  }
+  return "[" + out + "]";
+}
+
+static std::string levels(const std::vector<Change>& all, Side side) {
+  std::string out;
+  for (const Change& c : all) {
+    if (c.side != side) continue;
+    if (!out.empty()) out += ',';
+    out += "{\"price\":" + format_decimal(c.price) + ",\"qty\":" + format_decimal(c.size) + "}";
+  }
+  return "[" + out + "]";
+}
+
+static bool same(const Book& a, const Book& b) {
+  return a.bids() == b.bids() && a.offers() == b.offers();
+}
+
+// Messages are removed at random. Every loss must be reported exactly, and
+// every book the engine vouches for must equal the one built from all messages.
+static void coinbase_losses() {
+  for (unsigned run = 0; run < 200; ++run) {
+    Market market{std::mt19937(run), {}};
+    Capture capture;
+    std::uint64_t lost = 0, pending = 0;
+    for (std::uint64_t seq = 0; seq < 300; ++seq) {
+      const bool snapshot = seq == 0 || market.random() % 50 == 0;
+      const auto changes = snapshot ? levels_of(market.book) : market.step();
+      if (seq > 0 && market.random() % 30 == 0) {
+        ++pending;
+        continue;
+      }
+      lost += pending;
+      pending = 0;
+      capture.feed(coinbase_line(seq, snapshot, changes));
+      if (capture.trust() == Trust::Trusted)
+        CHECK(same(capture.at(capture.entries().size() - 1).trusted(), market.book));
+    }
+    CHECK(capture.report().missing == lost);
+
+    // What is exported must read back with nothing in doubt.
+    Capture again;
+    check_text(again, capture.sound());
+    CHECK(again.report().in_doubt == 0);
+  }
+}
+
+static void binance_losses() {
+  int snapshots_used = 0;
+  for (unsigned run = 0; run < 300; ++run) {
+    Market market{std::mt19937(run), {}};
+    std::vector<std::string> events;
+    std::vector<Book> books;
+    std::vector<std::uint64_t> last;
+    std::uint64_t id = 1000;
+    for (int i = 0; i < 300; ++i) {
+      const auto changes = market.step();
+      const std::uint64_t first = id + 1;
+      id += 1 + market.random() % 9;
+      events.push_back(R"({"stream":"ab@depth","data":{"e":"depthUpdate","E":)" +
+                       std::to_string(1'000'000 + i * 100) + R"(,"s":"AB","U":)" +
+                       std::to_string(first) + ",\"u\":" + std::to_string(id) +
+                       ",\"b\":" + pairs(changes, Side::Bid) +
+                       ",\"a\":" + pairs(changes, Side::Offer) + "}}\n");
+      books.push_back(market.book);
+      last.push_back(id);
+    }
+    Capture capture;
+    std::uint64_t lost = 0, seen = 0;
+    for (int i = 0; i < 300; ++i) {
+      if (i == 4 || market.random() % 40 == 0) {
+        // The snapshot may be a little older or newer than the stream.
+        const int at = std::clamp(i - 4 + static_cast<int>(market.random() % 7), 0, 299);
+        const auto all = levels_of(books[static_cast<std::size_t>(at)]);
+        capture.feed("{\"lastUpdateId\":" + std::to_string(last[static_cast<std::size_t>(at)]) +
+                     ",\"bids\":" + pairs(all, Side::Bid) + ",\"asks\":" +
+                     pairs(all, Side::Offer) + "}\n");
+        snapshots_used += capture.trust() == Trust::Trusted;
+      }
+      const std::size_t n = static_cast<std::size_t>(i);
+      if (i > 0 && market.random() % 30 == 0) continue;
+      const std::uint64_t before = i == 0 ? 1000 : last[n - 1];
+      if (seen > 0) lost += before - seen;
+      seen = last[n];
+      capture.feed(events[n]);
+      if (capture.trust() != Trust::Trusted) continue;
+      const Replayer& now = capture.at(capture.entries().size() - 1);
+      const auto found = std::find(last.begin(), last.end(), now.report().trusted_through.value());
+      CHECK(found != last.end());
+      CHECK(same(now.trusted(), books[static_cast<std::size_t>(found - last.begin())]));
+    }
+    CHECK(capture.report().missing == lost);
+  }
+  CHECK(snapshots_used > 1000);
+}
+
+static void kraken_losses() {
+  int caught = 0;
+  for (unsigned run = 0; run < 200; ++run) {
+    Market market{std::mt19937(run), {}};
+    while (market.book.bids().size() < 10 || market.book.offers().size() < 10) market.step();
+    market.book.trim(10);
+    Capture capture;
+    for (int i = 0; i < 300; ++i) {
+      const bool snapshot = i == 0 || market.random() % 60 == 0;
+      auto changes = snapshot ? levels_of(market.book) : market.step();
+      market.book.trim(10);
+      if (i > 0 && market.random() % 40 == 0) continue;
+      capture.feed(std::string(R"({"channel":"book","type":")") +
+                   (snapshot ? "snapshot" : "update") + R"(","data":[{"symbol":"A/B","bids":)" +
+                   levels(changes, Side::Bid) + ",\"asks\":" + levels(changes, Side::Offer) +
+                   ",\"checksum\":" + std::to_string(market.book.checksum(1, 8)) + "}]}\n");
+      // Kraken's own checksum is what the engine relies on, so a loss that
+      // changed nothing visible is not a fault.
+      if (capture.trust() == Trust::Trusted)
+        CHECK(same(capture.at(capture.entries().size() - 1).trusted(), market.book));
+    }
+    for (const Gap& gap : capture.report().gaps) caught += gap.cause == Cause::Checksum;
+  }
+  CHECK(caught > 500);
+}
+
+// Damaged files must never crash the reader or be trusted past the damage.
+static void damaged_files() {
+  Market market{std::mt19937(7), {}};
+  std::string good = coinbase_line(0, true, levels_of(market.book));
+  for (std::uint64_t seq = 1; seq < 40; ++seq) good += coinbase_line(seq, false, market.step());
+  std::mt19937 random(106);
+  for (int run = 0; run < 3000; ++run) {
+    std::string text = run % 2 ? good : example();
+    for (unsigned n = 1 + random() % 4; n > 0; --n) {
+      const std::size_t at = random() % text.size();
+      if (random() % 2) text[at] = static_cast<char>(random() % 256);
+      else text.erase(at, random() % 60);
+    }
+    Capture capture;
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t take = 1 + random() % 200;
+      capture.feed(std::string_view(text).substr(at, take));
+      at += take;
+    }
+    capture.finish();
+    report_json(capture);
+    messages_json(capture, 0, 1000);
+    if (!capture.entries().empty()) book_json(capture, random() % capture.entries().size(), 10);
+    capture.sound();
+  }
+}
+
+// A hostile file must not take far longer than an honest one of its size.
+static void hostile_files() {
+  std::string one_message = "seq,action,side,price,size\n1,empty,,,\n";
+  std::string many_markets;
+  for (int i = 1; i <= 60'000; ++i) {
+    one_message += "1,add,bid," + std::to_string(i) + ",1\n";
+    many_markets += R"({"e":"depthUpdate","s":"M)" + std::to_string(i) +
+                    R"(","U":1,"u":1,"b":[],"a":[]})" "\n";
+  }
+  const auto start = std::clock();
+  Capture rows;
+  check_text(rows, one_message);
+  CHECK(rows.report().received == 1 && rows.trust() == Trust::Trusted);
+  Capture markets;
+  check_text(markets, many_markets);
+  CHECK(markets.entries().size() == 1 && markets.markets().size() == 100);
+  CHECK(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC < 5);
+}
+
+int main() {
+  hostile_files();
+  decimals();
+  complete_example();
+  lost_106();
+  csv_rules();
+  kraken_published_checksum();
+  coinbase_connection();
+  coinbase_losses();
+  binance_losses();
+  kraken_losses();
+  damaged_files();
+  if (failures) std::printf("%d checks failed\n", failures);
+  else std::printf("all engine checks passed\n");
+  return failures != 0;
+}

@@ -1,0 +1,35 @@
+// Cloudflare's entry point. The website's files are served without running this.
+import { DurableObject } from 'cloudflare:workers';
+import engine from '../shared/engine.wasm';
+import { answer } from './app.ts';
+import { type D1, d1 } from './db.ts';
+import { type Services, tidy } from './service.ts';
+import { type RemoteVault, remote, reply, Vault, type VaultCalls } from './vault.ts';
+
+interface Env {
+  DB: D1;
+  VAULTS: { getByName(name: string): RemoteVault };
+  ASSETS: { fetch(request: Request): Promise<Response> };
+  /** Cloudflare's own counter. It turns floods away before the database is asked. */
+  GATE: { limit(options: { key: string }): Promise<{ success: boolean }> };
+}
+
+export class VaultObject extends DurableObject {
+  readonly #vault = new Vault(engine, (sql, ...values) => this.ctx.storage.sql.exec(sql, ...values).toArray());
+
+  call(name: keyof VaultCalls, args: unknown[]) {
+    return reply(this.#vault, name, args);
+  }
+}
+
+const servicesOf = (env: Env): Services => ({ db: d1(env.DB), vaults: (name) => remote(env.VAULTS.getByName(name)) });
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const address = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    if (!(await env.GATE.limit({ key: address })).success)
+      return Response.json({ error: { code: 'too_many_requests', message: 'Too many requests. Wait a minute.' } }, { status: 429, headers: { 'retry-after': '60' } });
+    return (await answer(servicesOf(env), request, { address })) ?? env.ASSETS.fetch(request);
+  },
+  scheduled: (_event: unknown, env: Env) => tidy(servicesOf(env)),
+};
