@@ -54,7 +54,7 @@ export function Timeline({ report, at, onPick }: { report: Report; at?: number; 
         {at !== undefined && <span className="needle" style={{ left: `${(at / total) * 100}%` }} />}
       </div>
       <div className="scale mono" aria-hidden="true">
-        {[0, 0.5, 1].map((part) => <span key={part}>{timed ? offset(total * part) : count(Math.round(total * part))}</span>)}
+        {[0, 0.5, 1].map((part) => <span key={part}>{timed ? offset(Math.round((total * part) / 1000) * 1000) : count(Math.round(total * part))}</span>)}
       </div>
     </div>
   );

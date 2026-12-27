@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pack } from '../../../shared/bytes.ts';
 import { openCapture } from '../engine.ts';
 import { Stat, useTitle } from '../parts.tsx';
-import { type Exchange, FEEDS, type Progress, Recorder } from '../recorder.ts';
+import { type Exchange, FEEDS, MAX_BYTES, type Progress, Recorder } from '../recorder.ts';
 import { go, setGuard } from '../router.tsx';
 import { addLocal } from '../store.ts';
 import { count, lasted, size } from '../words.ts';
@@ -17,6 +17,7 @@ export function RecordPage() {
     <>
       <div className="wrap title"><h1>Record a market</h1></div>
       <form className="wrap start" onSubmit={(event) => { event.preventDefault(); setRecorder(new Recorder({ exchange, symbol }, () => {})); }}>
+<div>
         <p className="lead">The exchange sends its public order book straight to this browser tab. No account is needed, and nothing passes through Sequence 106.</p>
         <div className="fields">
           <label className="field">Exchange
@@ -34,6 +35,12 @@ export function RecordPage() {
             : exchange === 'binance' ? 'Binance numbers every update, so a gap shows exactly what was lost. It is blocked in some countries.'
             : 'Kraken sends a checksum with every message instead of a number. A loss shows as a mismatch, but not how much was lost.'}
         </p>
+        </div>
+        <ul className="claims">
+          <li><strong>Checked as it arrives</strong><span>Each message is checked the moment it comes in, and a gap is repaired with a new snapshot.</span></li>
+          <li><strong>Break it on purpose</strong><span>Lose a message or drop the connection, and see how quickly it is caught.</span></li>
+          <li><strong>Stop when you like</strong><span>You get a report and a replay. A recording holds up to {size(MAX_BYTES)}, and stays in this browser.</span></li>
+        </ul>
       </form>
     </>
   );

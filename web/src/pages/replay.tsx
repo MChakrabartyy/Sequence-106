@@ -75,7 +75,7 @@ function Player({ recording, capture }: { recording: Recording; capture: Capture
 
   return (
     <>
-      <div className="wrap title">
+      <div className="wrap title replay-title">
         <div>
           <p className="crumb"><Link href="/recordings">Recordings</Link> / <Link href={`/recordings/${recording.id}`}>{recording.name}</Link></p>
           <h1 className="modest">{report.market === 'CSV' ? 'Replay' : report.market} <span className="quiet mono">{timed ? time(message) : ''}</span></h1>

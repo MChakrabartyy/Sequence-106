@@ -139,9 +139,9 @@ footer.site nav { display: flex; flex-wrap: wrap; gap: 4px 22px; }
 
 .scroll { overflow-x: auto; }
 .table { border-collapse: collapse; width: 100%; text-align: left; }
-.table th, .table td { padding: 12px 18px 12px 0; border-bottom: 1px solid var(--line); font-weight: 400; vertical-align: top; }
+.table th, .table td { padding: 12px 18px 12px 0; border-bottom: 1px solid var(--line); font-weight: 400; vertical-align: baseline; }
 .table thead th { font-size: 14px; color: var(--quiet); border-bottom: 1.5px solid var(--ink); }
-.section > h2 + .scroll { margin-top: 12px; }
+.section > h2 + .scroll, .section > h2 + p { margin-top: 12px; }
 .recordings th[scope="row"] a { font-weight: 700; overflow-wrap: anywhere; }
 .recordings td, .gaps td { white-space: nowrap; }
 .section > .actions, .scroll > p { margin-top: 18px; }
@@ -158,7 +158,8 @@ select, .field input, .linkbox input { font: 16px "Archivo Variable", Arial, san
 .field.inline input { width: 9.5em; }
 .fields { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin-block: 26px 18px; }
 .fields select { min-width: 170px; }
-.start { min-height: 46vh; }
+.start { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 32px 72px; align-items: start; padding-bottom: 32px; }
+.start .claims { margin-top: 8px; }
 .start .lead { margin-top: 0; }
 
 .pulse { display: flex; align-items: end; gap: 3px; height: 120px; border-bottom: 1.5px solid var(--ink); }
@@ -235,6 +236,20 @@ pre { margin: 12px 0 0; overflow-x: auto; line-height: 1.8; }
   .stat dd { font-size: 26px; }
   .facts > div { grid-template-columns: minmax(0, 1fr); }
   .field.inline input { width: 8em; }
+  .messages .table th:first-child, .messages .table td:first-child { width: 68px; padding: 12px 6px; }
+  .messages .table th:nth-child(2):not(:last-child), .messages .table td:nth-child(2):not(:last-child) { width: 84px; }
+  .messages td:last-child { white-space: normal; }
+  .recordings th:nth-child(2), .recordings td:nth-child(2), .recordings th:nth-child(4), .recordings td:nth-child(4) { display: none; }
+  .gaps td { white-space: normal; }
+  .gaps th, .gaps td { padding-right: 12px; }
+  .gaps th:last-child, .gaps td:last-child { display: none; }
+  .addresses thead { display: none; }
+  .addresses tr { display: grid; grid-template-columns: 74px 1fr; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .addresses th, .addresses td { padding: 0; border: 0; }
+  .addresses td:last-child { grid-column: 2; }
+  .api .addresses th.mono { white-space: normal; overflow-wrap: anywhere; }
+  .code pre { padding: 50px 16px 16px; }
+  .replay-title .button { padding-inline: 13px; }
   header.site nav { gap: 0 20px; }
   .pulse { gap: 1px; }
 }

@@ -4,7 +4,6 @@ const listeners = new Set<() => void>();
 const changed = () => {
   for (const listener of listeners) listener();
 };
-window.addEventListener('popstate', changed);
 
 /** Something that must hear about it before the page changes, such as a recorder. */
 let guard: (() => boolean) | null = null;
@@ -12,9 +11,20 @@ export const setGuard = (next: (() => boolean) | null) => {
   guard = next;
 };
 
+let here = location.href;
+window.addEventListener('popstate', () => {
+  if (guard && !guard()) {
+    history.pushState(null, '', here);
+    return;
+  }
+  here = location.href;
+  changed();
+});
+
 export function go(to: string, replace = false) {
   if (!replace && guard && !guard()) return;
   history[replace ? 'replaceState' : 'pushState'](null, '', to);
+  here = location.href;
   if (!replace) window.scrollTo(0, 0);
   changed();
 }

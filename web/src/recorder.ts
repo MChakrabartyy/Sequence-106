@@ -56,7 +56,7 @@ export interface Progress {
 }
 
 /** Room for about an hour of a busy market, and safe on a phone. */
-const MAX_BYTES = 50_000_000;
+export const MAX_BYTES = 50_000_000;
 const WINDOW = 72;
 const REPAIR_EVERY = 3_000;
 const RETRIES = 6;
@@ -103,7 +103,7 @@ export class Recorder {
   }
   dropConnection() {
     this.#drills += 1;
-    this.#socket?.close();
+    this.#hangUp();
   }
 
   stop(): { text: string; drills: number } {
@@ -114,10 +114,21 @@ export class Recorder {
   #halt() {
     this.#stopped = true;
     for (const timer of this.#timers) clearTimeout(timer);
-    if (this.#socket) {
-      this.#socket.onclose = this.#socket.onmessage = null;
-      this.#socket.close();
-    }
+    this.#letGo();
+  }
+
+  /** A dead connection can take minutes to say that it closed, so nothing waits for it. */
+  #letGo() {
+    const socket = this.#socket;
+    if (!socket) return;
+    this.#socket = null;
+    socket.onopen = socket.onclose = socket.onmessage = null;
+    socket.close();
+  }
+  #hangUp() {
+    if (!this.#socket) return;
+    this.#letGo();
+    this.#lost();
   }
 
   #connect() {
@@ -131,18 +142,24 @@ export class Recorder {
     };
     socket.onmessage = (event) => this.#hear(String(event.data));
     socket.onclose = () => {
-      if (this.#stopped) return;
-      this.#state = this.#lines.length > 0 ? 'reconnecting' : 'connecting';
-      if (this.#retries >= RETRIES) {
-        this.#problem = `${this.#feed.name} cannot be reached from here. Some networks and countries block it. ${this.#lines.length > 0 ? 'Stop to keep what was recorded.' : 'Try another exchange.'}`;
-        this.#report();
-        return;
-      }
-      const wait = Math.min(1000 * 2 ** this.#retries, 15_000);
-      this.#retries += 1;
-      this.#timers.push(setTimeout(() => this.#connect(), wait));
-      this.#report();
+      this.#socket = null;
+      this.#lost();
     };
+  }
+
+  /** Connects again, waiting longer each time it fails. */
+  #lost() {
+    if (this.#stopped) return;
+    this.#state = this.#lines.length > 0 ? 'reconnecting' : 'connecting';
+    if (this.#retries >= RETRIES) {
+      this.#problem = `${this.#feed.name} cannot be reached from here. Some networks and countries block it. ${this.#lines.length > 0 ? 'Stop to keep what was recorded.' : 'Try another exchange.'}`;
+      this.#report();
+      return;
+    }
+    const wait = Math.min(1000 * 2 ** this.#retries, 15_000);
+    this.#retries += 1;
+    this.#timers.push(setTimeout(() => this.#connect(), wait));
+    this.#report();
   }
 
   #hear(data: string) {
@@ -222,7 +239,7 @@ export class Recorder {
     this.#now = 0;
     if (this.#seconds.length > WINDOW) this.#seconds.shift();
     if (report.messages > 0 && report.ends !== 'trusted') this.#askAgain();
-    if (this.#state === 'recording' && Date.now() - this.#heardAt > 20_000) this.#socket?.close();
+    if (this.#state === 'recording' && Date.now() - this.#heardAt > 20_000) this.#hangUp();
     this.#report(report);
   }
 

@@ -37,14 +37,14 @@ export function ApiPage() {
       <div className="wrap title"><div><h1>Check a feed from your own code</h1><p className="lead">The API runs the same engine as the website, so both always give the same answer.</p></div></div>
       <div className="wrap api">
         <div className="scroll">
-          <table className="table"><thead><tr><th scope="col">Method</th><th scope="col">Address</th><th scope="col">What it does</th></tr></thead>
+          <table className="table addresses"><thead><tr><th scope="col">Method</th><th scope="col">Address</th><th scope="col">What it does</th></tr></thead>
             <tbody>{ADDRESSES.map(([method, address, what]) => <tr key={method! + address}><td><strong>{method}</strong></td><th scope="row" className="mono">{address}</th><td>{what}</td></tr>)}</tbody>
           </table>
           <p>Every field is described in the <a href="/v1/openapi.json">OpenAPI file</a>.</p>
         </div>
         <div className="panel">
           <h2>Try it without message 106</h2>
-          <Code>{`curl -O ${origin}/example.csv\ncurl --data-binary @example.csv \\\n  ${origin}/v1/check`}</Code>
+          <Code>{`curl -O \\\n  ${origin}/example.csv\ncurl --data-binary @example.csv \\\n  ${origin}/v1/check`}</Code>
           <h2>The answer, shortened</h2>
           <pre className="mono">{`{
   "received": 6,
