@@ -5,6 +5,8 @@ declare module '*.wasm' {
 declare module 'cloudflare:workers' {
   type Value = string | number | null | Uint8Array;
   export abstract class DurableObject {
+    protected env: unknown;
+    fetch?(request: Request): Promise<Response>;
     protected ctx: { storage: { sql: { exec(sql: string, ...values: Value[]): { toArray(): Record<string, unknown>[] } } } };
   }
 }

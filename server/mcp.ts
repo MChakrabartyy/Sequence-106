@@ -11,6 +11,8 @@ const MAX_REQUEST = LIMITS.pastedBytes * 2 + 10_000;
 const READS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const id = z.string().max(40).describe('The recording’s id, from list_recordings');
 
+const QUIET = { debug() {}, info() {}, warn() {}, error() {} };
+
 export interface McpCaller {
   address: string;
   workspace: string | null;
@@ -87,6 +89,7 @@ export function answerMcp(services: service.Services, caller: McpCaller, request
     // Nothing here changes while a client listens, so no stream is held open.
     maxSubscriptions: 0,
     onerror: () => {},
+    logger: QUIET,
   });
   return handler.fetch(request, { parsedBody: body });
 }
