@@ -61,7 +61,7 @@ export function answerMcp(services: service.Services, caller: McpCaller, request
     }, () => attempt(async () => ({ recordings: await service.list(services, own()) })));
     server.registerTool('read_report', {
       title: 'Read a report',
-      description: 'Read one recording’s report: its gaps, how long prices were in doubt and what repaired them. Shows the first 50 gaps.',
+      description: 'Read one recording’s report: its gaps, how long prices were in doubt, what repaired them and how wrong the book had become (levels_wrong of levels_compared, among the ten best a side). Shows the first 50 gaps.',
       inputSchema: z.object({ id }),
       annotations: READS,
     }, ({ id }) => attempt(async () => {

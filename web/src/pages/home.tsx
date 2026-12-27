@@ -37,7 +37,7 @@ export function Home() {
       <section className="band">
         <div className="wrap three">
           <div><h2>Bring a recording</h2><p>Open a Coinbase, Binance or Kraken capture, or a plain CSV. Or record a live market in this browser. Nothing is uploaded unless you save it.</p></div>
-          <div><h2>See what broke</h2><p>Each gap is listed with its missing numbers, how long prices were in doubt and what repaired them.</p></div>
+          <div><h2>See what broke</h2><p>See the market over the whole recording with every gap marked, what was lost, and how wrong your prices had become.</p></div>
           <div><h2>Keep what is sound</h2><p>Export only the stretches with no doubt in them, before they reach a backtest or a model.</p></div>
         </div>
       </section>

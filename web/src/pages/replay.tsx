@@ -1,6 +1,7 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import type { Capture, Message } from '../../../shared/engine.ts';
 import { type Recording, useCapture, useRecording } from '../load.ts';
+import { COLUMNS, ROWS } from '../map.tsx';
 import { Ladder, Timeline, useTitle, Waiting } from '../parts.tsx';
 import { go, Link, useQuery } from '../router.tsx';
 import { count, offset, plural } from '../words.ts';
@@ -29,6 +30,7 @@ const said = (message: Message) => {
 function Player({ recording, capture }: { recording: Recording; capture: Capture }) {
   const { report } = recording;
   const last = report.messages - 1;
+  const history = useMemo(() => capture.history(COLUMNS, ROWS) ?? undefined, [capture]);
   const query = useQuery();
   const asked = Number(query.get('at') ?? 0);
   const at = Number.isInteger(asked) ? Math.min(Math.max(asked, 0), last) : 0;
@@ -88,7 +90,7 @@ function Player({ recording, capture }: { recording: Recording; capture: Capture
         </p>
       </div>
       <div className="wrap">
-        <Timeline report={report} at={timed ? message.time_ms - report.start_ms : at} onPick={(gap) => move(gap.found_index)} />
+        <Timeline report={report} at={timed ? message.time_ms - report.start_ms : at} onPick={(gap) => move(gap.found_index)} {...(history && { history })} onMove={(index) => { setPlaying(false); move(index); }} />
         <input type="range" className="scrub" aria-label="Message" min={0} max={last} value={at} onChange={(event) => { setPlaying(false); move(Number(event.target.value)); }} />
       </div>
       <div className="wrap replay">

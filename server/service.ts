@@ -155,7 +155,9 @@ export async function shared(services: Services, token: string): Promise<SharedR
     'SELECT name, created_ms, expires_ms, report FROM recordings WHERE share_token = ? AND expires_ms > ?',
     token, clock(services));
   if (!row) throw new ApiError(404, 'not_found', 'This link was turned off or has expired.');
-  return { ...row, report: JSON.parse(row.report as string) } as SharedReport;
+  const report: Report = JSON.parse(row.report as string);
+  for (const gap of report.gaps) delete gap.price_error;
+  return { ...row, report } as SharedReport;
 }
 
 // ---- API keys

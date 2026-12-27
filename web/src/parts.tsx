@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import type { Book, Gap, Report } from '../../shared/engine.ts';
+import type { Book, Gap, History, Report } from '../../shared/engine.ts';
 import type { Loading } from './load.ts';
+import { MarketMap } from './map.tsx';
 import { Link } from './router.tsx';
 import { count, lasted, offset, plural } from './words.ts';
 
@@ -31,7 +32,11 @@ export function Stat({ label, value, bad }: { label: string; value: ReactNode; b
 }
 
 /** The whole recording as one bar, with the doubtful stretches cut out of it. */
-export function Timeline({ report, at, onPick }: { report: Report; at?: number; onPick?: (gap: Gap) => void }) {
+export function Timeline({ report, at, onPick, history, onMove }: {
+  report: Report; at?: number; onPick?: (gap: Gap) => void;
+  /** Draws the market itself. Null means that it is still being worked out. */
+  history?: History | null; onMove?: (index: number) => void;
+}) {
   const timed = report.duration_ms > 0;
   const total = Math.max(1, timed ? report.duration_ms : report.messages);
   const place = (gap: Gap) => {
@@ -43,7 +48,14 @@ export function Timeline({ report, at, onPick }: { report: Report; at?: number; 
   const nothing = report.trusted_through === null;
   return (
     <div className="timeline">
-      <div className={nothing ? 'bar doubt' : 'bar'} role="group" aria-label={nothing ? 'Nothing in this recording can be trusted' : `Timeline with ${plural(report.gap_count, 'doubtful stretch', 'doubtful stretches')}`}>
+      {history && <div className="prices mono" aria-hidden="true">{aligned([shorter(history.high), shorter(history.low)]).map((price) => <span key={price}>{price}</span>)}</div>}
+      <div className={`bar${nothing ? ' doubt' : ''}${history !== undefined ? ' map' : ''}`} onClick={(event) => {
+        if (!history || !onMove || (event.target as Element).closest('button')) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        const column = Math.floor(((event.clientX - box.left) / box.width) * history.columns.length);
+        onMove(history.columns[Math.min(Math.max(column, 0), history.columns.length - 1)]!.at);
+      }} role="group" aria-label={nothing ? 'Nothing in this recording can be trusted' : `Timeline with ${plural(report.gap_count, 'doubtful stretch', 'doubtful stretches')}`}>
+        {history && <MarketMap history={history} />}
         {!nothing && report.gaps.map((gap, i) =>
           onPick ? (
             <button key={gap.found_index + gap.cause} type="button" className="doubt" style={place(gap)} onClick={() => onPick(gap)} aria-label={`Go to gap ${i + 1}`} />
@@ -59,6 +71,9 @@ export function Timeline({ report, at, onPick }: { report: Report; at?: number; 
     </div>
   );
 }
+
+/** Prices beside the map do not need more than six digits. */
+const shorter = (price: string) => (price.length > 7 ? String(Number(Number(price).toPrecision(6))) : price);
 
 /** Pads prices to the same number of decimals, so that a column lines up. */
 const aligned = (prices: string[]) => {
@@ -157,7 +172,7 @@ export function GapTable({ report, replay }: { report: Report; replay?: string }
       <h2>{report.gap_count === 1 ? 'The gap' : `The ${count(report.gap_count)} gaps`}</h2>
       <div className="scroll">
         <table className="table gaps">
-          <thead><tr><th scope="col">At</th><th scope="col">What happened</th>{report.counts_missing && <th scope="col">Missing</th>}<th scope="col">In doubt for</th><th scope="col">Ended by</th></tr></thead>
+          <thead><tr><th scope="col">At</th><th scope="col">What happened</th>{report.counts_missing && <th scope="col">Missing</th>}<th scope="col">In doubt for</th><th scope="col">Wrong by the end</th></tr></thead>
           <tbody>
             {shown.map((gap) => {
               const at = timed ? offset(gap.start_ms - report.start_ms) : `#${count(gap.found_index)}`;
@@ -167,7 +182,7 @@ export function GapTable({ report, replay }: { report: Report; replay?: string }
                   <td><Happened gap={gap} /></td>
                   {report.counts_missing && <td>{gap.count === undefined ? 'Not known' : count(gap.count)}</td>}
                   <td>{timed ? lasted(Math.max(0, (gap.repaired_ms ?? report.end_ms) - gap.start_ms)) : plural((gap.repaired_index ?? report.messages) - gap.found_index, 'message')}</td>
-                  <td>{gap.repaired_index === null ? <span className="bad">Never repaired</span> : 'New snapshot'}</td>
+                  <td><Damage gap={gap} /></td>
                 </tr>
               );
             })}
@@ -177,6 +192,14 @@ export function GapTable({ report, replay }: { report: Report; replay?: string }
       {!all && report.gaps.length > shown.length && <p className="actions"><button type="button" className="button" onClick={() => setAll(true)}>Show {report.gap_count > report.gaps.length ? `the first ${count(report.gaps.length)}` : 'all of them'}</button></p>}
     </section>
   );
+}
+
+/** What the snapshot that ended the doubt showed about the book before it. */
+function Damage({ gap }: { gap: Gap }) {
+  if (gap.repaired_index === null) return <span className="bad">No snapshot came</span>;
+  if (gap.levels_wrong === undefined) return gap.cause === 'no_snapshot' ? <>No book yet</> : <>Nothing, already repaired</>;
+  if (gap.levels_wrong === 0) return <>Nothing</>;
+  return <><strong className="bad">{gap.levels_wrong} of {plural(gap.levels_compared!, 'level')}</strong>{gap.price_error && gap.price_error !== '0' && <>, best price off by <span className="mono">{gap.price_error}</span></>}</>;
 }
 
 function Happened({ gap }: { gap: Gap }) {

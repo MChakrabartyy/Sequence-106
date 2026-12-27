@@ -2,15 +2,17 @@
 
 Finds the market message you never received.
 
-An exchange sends its order book as a stream of numbered messages. Lose one, and every price you work out afterwards may be wrong without looking wrong. Sequence 106 reads a recording of that stream, lists what is missing, shows which prices can still be trusted, and replays the book message by message.
+An exchange sends its order book as a stream of numbered messages. Lose one, and every price you work out afterwards may be wrong without looking wrong. Sequence 106 reads a recording of that stream, lists what is missing, shows which prices can still be trusted, measures how wrong they had become, and replays the book message by message.
 
-![A replay in which 41 messages never arrived](docs/replay.jpg)
+![A report: the market over ten minutes, with three gaps marked](docs/report.jpg)
 
 ## What it does
 
 - Reads Coinbase, Binance and Kraken order book messages, and a plain CSV.
 - Finds missing, repeated and late messages from the exchange's own numbers. Kraken sends checksums instead, and those are checked.
 - Marks every price between a gap and the next snapshot as in doubt.
+- Compares the doubtful book with the snapshot that ends the doubt, and counts the levels that were wrong.
+- Draws the whole market over time, with the doubtful stretches marked.
 - Rebuilds the book after any message, next to the last book that can be trusted.
 - Exports only the sound parts.
 - Records a live market in the browser, with buttons that lose a message or drop the connection on purpose.
@@ -34,13 +36,14 @@ From `node scripts/measure.ts`, on made-up markets with messages taken out at ra
 | Whole recordings with a false alarm | 0 of 500 |
 | Books marked as trusted that were wrong | 0 of 57,171 compared |
 | Books marked as in doubt that really were wrong | 16,751 of 22,211 (75%) |
-| Time to check the 5,801-message sample | about 12 ms in Node |
+| Gaps that had left a wrong level among the ten best a side when a snapshot came | 1,701 of 3,154 (54%) |
+| Time to check the 5,801-message sample | about 10 ms in Node |
 
 Live recording has been tested against stand-ins that follow the exchanges' documentation, not yet against the exchanges themselves.
 
 ## How it is built
 
-One C++20 engine, compiled to a 122 KB WebAssembly file, does all the checking. The website runs it in the browser, so a file is only uploaded if you save it. The API and the MCP server run the same file, so the three cannot disagree.
+One C++20 engine, compiled to a 132 KB WebAssembly file, does all the checking. The website runs it in the browser, so a file is only uploaded if you save it. The API and the MCP server run the same file, so the three cannot disagree.
 
 | Folder | What is in it |
 |---|---|

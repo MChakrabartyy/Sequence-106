@@ -160,6 +160,17 @@ test('a Binance recording joins its snapshot to its stream', async ({ page }) =>
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/Nothing is missing|You can trust/);
 });
 
+test('the market map leads to the moment that was picked', async ({ page }) => {
+  await page.goto('/recordings/sample');
+  await expect(page.getByText('1 of 21 levels')).toBeVisible();
+  const map = page.locator('.bar.map canvas');
+  await expect(map).toBeVisible();
+  const box = (await map.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height / 2);
+  await expect(page).toHaveURL(/replay\?at=\d{4}$/);
+  await expect(page.getByText('You can trust this book.')).toBeVisible();
+});
+
 test('every page works from the keyboard and at its own address', async ({ page }) => {
   for (const [path, heading] of [['/recordings', 'Recordings'], ['/recordings/sample', 'You can trust 95.2%'], ['/recordings/sample/replay?at=1045', 'DEMO-USD'], ['/record', 'Record a market'], ['/api', 'Check a feed'], ['/data', 'What happens to your data'], ['/no/such/page', 'This page never arrived']] as const) {
     await page.goto(path);

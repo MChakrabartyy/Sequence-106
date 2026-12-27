@@ -93,6 +93,7 @@ export const openapi = (origin: string) => ({
         cause: { type: 'string', enum: ['missing', 'restart', 'checksum', 'impossible', 'no_snapshot'] },
         first: whole, last: whole, count: whole, found_at: whole, found_index: whole, start_ms: whole,
         repaired_by: orNull('integer'), repaired_index: orNull('integer'), repaired_ms: orNull('integer'),
+        levels_compared: whole, levels_wrong: whole, price_error: text,
       }, ['cause', 'found_at', 'found_index', 'start_ms', 'repaired_by', 'repaired_index', 'repaired_ms']),
       Report: object({
         format: ref('Format'), market: text, markets: listOf(text), messages: whole, received: whole, missing: whole,

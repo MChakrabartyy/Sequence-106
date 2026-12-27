@@ -99,6 +99,10 @@ class Capture {
 std::string report_json(const Capture& capture);
 std::string messages_json(const Capture& capture, std::size_t from, std::size_t count);
 std::string book_json(Capture& capture, std::size_t index, std::size_t depth);
+// The market over the whole recording, as a picture: `columns` moments, each with
+// `rows` price bands and the size resting in them. `at` is the entry a column
+// ends on. A cell is '.', a bid from '0' to '9' or an offer from 'a' to 'j'.
+std::string history_json(const Capture& capture, std::size_t columns, std::size_t rows);
 // Finds the entry that carried a number, or the gap that number fell into.
 std::string find_json(const Capture& capture, std::uint64_t number);
 

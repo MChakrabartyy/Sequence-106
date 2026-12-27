@@ -40,6 +40,10 @@ const char* messages(const s106::Capture* capture, std::size_t from, std::size_t
 EXPORT(book) const char* book(s106::Capture* capture, std::size_t index, std::size_t depth) {
   return reply(s106::book_json(*capture, index, depth));
 }
+EXPORT(history)
+const char* history(const s106::Capture* capture, std::size_t columns, std::size_t rows) {
+  return reply(s106::history_json(*capture, columns, rows));
+}
 EXPORT(find) const char* find(const s106::Capture* capture, double number) {
   return reply(s106::find_json(*capture, static_cast<std::uint64_t>(number)));
 }

@@ -2,7 +2,9 @@
 #include "s106/capture.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <numeric>
 
 namespace s106 {
 namespace {
@@ -110,6 +112,11 @@ std::string gap_json(const Capture& capture, const Gap& gap) {
   out.number("repaired_by", repaired_by);
   out.number("repaired_index", gap.repaired_index);
   out.number("repaired_ms", repaired_ms);
+  if (gap.damage) {
+    out.number("levels_compared", gap.damage->compared);
+    out.number("levels_wrong", gap.damage->wrong);
+    out.text("price_error", format_decimal(gap.damage->price));
+  }
   return out.done();
 }
 
@@ -245,6 +252,130 @@ std::string book_json(Capture& capture, std::size_t index, std::size_t depth) {
           trusted || replay.trust() == Trust::NoSnapshot ? "null"
                                                          : one_book(replay.trusted(), depth));
   out.number("trusted_through", replay.report().trusted_through);
+  return out.done();
+}
+
+std::string history_json(const Capture& capture, std::size_t columns, std::size_t rows) {
+  const auto& entries = capture.entries();
+  columns = std::clamp<std::size_t>(columns, 1, 1000);
+  rows = std::clamp<std::size_t>(rows, 1, 200);
+  if (entries.empty()) return "null";
+
+  // The entry each column ends on: by time when the feed has clocks.
+  std::int64_t start = 0, end = 0;
+  for (const Entry& entry : entries) {
+    if (start == 0) start = entry.message.time_ms;
+    end = std::max(end, entry.message.time_ms);
+  }
+  const bool timed = end > start;
+  std::vector<std::size_t> last(columns, 0);
+  for (std::size_t i = 0, column = 0; i < entries.size(); ++i) {
+    const double part =
+        timed ? static_cast<double>(std::max(entries[i].message.time_ms, start) - start) /
+                    static_cast<double>(end - start)
+              : static_cast<double>(i) / static_cast<double>(entries.size());
+    column = std::max(column, std::min(columns - 1, static_cast<std::size_t>(
+                                                        part * static_cast<double>(columns))));
+    last[column] = i;
+  }
+  for (std::size_t c = 1; c < columns; ++c) last[c] = std::max(last[c], last[c - 1]);
+
+  // Once for the range of prices, and once more to fill it in.
+  const auto visit = [&](auto&& use) {
+    Replayer replay;
+    std::size_t next = 0;
+    for (std::size_t c = 0; c < columns; ++c) {
+      while (next <= last[c]) replay.push(entries[next++].message);
+      use(c, replay);
+    }
+  };
+  struct Column {
+    std::optional<std::int64_t> bid, offer;
+    Trust trust = Trust::NoSnapshot;
+  };
+  std::vector<Column> found(columns);
+  std::vector<std::int64_t> lows, highs, spreads;
+  visit([&](std::size_t c, const Replayer& replay) {
+    const Book& book = replay.assumed();
+    found[c].trust = replay.trust();
+    if (!book.bids().empty()) found[c].bid = book.bids().begin()->first;
+    if (!book.offers().empty()) found[c].offer = book.offers().begin()->first;
+    if (!found[c].bid || !found[c].offer || replay.trust() == Trust::NoSnapshot) return;
+    // A crossed book is never real, so it does not set the scale.
+    if (*found[c].bid >= *found[c].offer) return;
+    lows.push_back(*found[c].bid);
+    highs.push_back(*found[c].offer);
+    spreads.push_back(*found[c].offer - *found[c].bid);
+  });
+  if (lows.empty()) return "null";
+  std::nth_element(spreads.begin(), spreads.begin() + static_cast<std::ptrdiff_t>(spreads.size() / 2), spreads.end());
+  std::int64_t low = *std::min_element(lows.begin(), lows.end());
+  std::int64_t high = *std::max_element(highs.begin(), highs.end());
+  const std::int64_t margin = std::max((high - low) / 4, spreads[spreads.size() / 2] * 3);
+  // Bands are a whole number of price steps, or some would always be empty.
+  std::int64_t step = 0;
+  for (const std::int64_t price : lows) step = std::gcd(step, price);
+  for (const std::int64_t price : highs) step = std::gcd(step, price);
+  step = std::max<std::int64_t>(step, 1);
+  low = std::max<std::int64_t>(0, low - margin) / step * step;
+  high = (high + margin) / step * step;
+  const std::int64_t steps = (high - low) / step + 1;
+  const std::int64_t most = static_cast<std::int64_t>(rows);
+  const std::int64_t band = ((steps - 1) / most + 1) * step;
+  rows = static_cast<std::size_t>((high - low) / band + 1);
+  high = low + band * static_cast<std::int64_t>(rows) - 1;
+
+  std::vector<double> bids(columns * rows), offers(columns * rows);
+  visit([&](std::size_t c, const Replayer& replay) {
+    if (replay.trust() == Trust::NoSnapshot) return;
+    const auto fill = [&](const auto& levels, auto from, auto& cells) {
+      for (auto level = levels.lower_bound(from); level != levels.end(); ++level) {
+        if (level->first < low || level->first > high) break;
+        const auto row = std::min(rows - 1, static_cast<std::size_t>((level->first - low) / band));
+        cells[c * rows + row] += static_cast<double>(level->second);
+      }
+    };
+    fill(replay.assumed().bids(), high, bids);
+    fill(replay.assumed().offers(), low, offers);
+  });
+  // One huge order should not wash out everything else.
+  std::vector<double> sizes;
+  for (const auto* side : {&bids, &offers})
+    for (const double size : *side)
+      if (size > 0) sizes.push_back(size);
+  double full = 1;
+  if (!sizes.empty()) {
+    const auto at = static_cast<std::ptrdiff_t>((sizes.size() - 1) * 95 / 100);
+    std::nth_element(sizes.begin(), sizes.begin() + at, sizes.end());
+    full = sizes[static_cast<std::size_t>(at)];
+  }
+
+  Writer out('{');
+  out.number("rows", rows);
+  out.text("low", format_decimal(low));
+  out.text("high", format_decimal(high + 1));
+  Writer list('[');
+  const auto price = [](const std::optional<std::int64_t>& value) {
+    return value ? quoted(format_decimal(*value)) : "null";
+  };
+  for (std::size_t c = 0; c < columns; ++c) {
+    Writer one('{');
+    one.number("at", last[c]);
+    one.raw("trusted", found[c].trust == Trust::Trusted ? "true" : "false");
+    one.raw("bid", price(found[c].bid));
+    one.raw("offer", price(found[c].offer));
+    std::string cells(rows, '.');
+    for (std::size_t r = 0; r < rows; ++r) {
+      const double bid = bids[c * rows + r], offer = offers[c * rows + r];
+      const double size = std::max(bid, offer);
+      if (size <= 0) continue;
+      const int shade = static_cast<int>(9 * std::sqrt(std::min(1.0, size / full)));
+      cells[r] = static_cast<char>((offer > bid ? 'a' : '0') + shade);
+    }
+    one.text("cells", cells);
+    list.item(one.done());
+  }
+  out.raw("columns", list.done());
   return out.done();
 }
 

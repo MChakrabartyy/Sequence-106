@@ -13,6 +13,7 @@ describe('checking', () => {
     const report = await site.visitor().json('POST', '/v1/check', lost);
     expect(report).toMatchObject({ received: 6, missing: 1, trusted_through: 105, gap_count: 1, ends: 'in_doubt' });
     expect(report.gaps[0]).toMatchObject({ cause: 'missing', first: 106, last: 106, found_at: 107, repaired_by: null });
+    expect(report.gaps[0].levels_wrong).toBeUndefined();
     expect(await site.services.db.all('SELECT id FROM recordings')).toEqual([]);
     expect(await site.services.db.all('SELECT id FROM workspaces')).toEqual([]);
   });

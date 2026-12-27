@@ -1,6 +1,7 @@
 #include "s106/book.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <iterator>
 
@@ -180,7 +181,41 @@ void Replayer::add_doubt(Report& report, std::int64_t lasted) {
   report.longest_doubt_ms = std::max(report.longest_doubt_ms, lasted);
 }
 
+namespace {
+
+template <typename Levels>
+void compare_side(const Levels& assumed, const Levels& real, Damage& damage) {
+  constexpr std::size_t kLevels = 10;
+  const auto better = real.key_comp();
+  auto mine = assumed.begin();
+  auto theirs = real.begin();
+  std::size_t seen = 0;
+  // Past the end of a short real book, every further level is an extra one.
+  while (seen < kLevels && (theirs != real.end() || mine != assumed.end())) {
+    const bool extra = theirs == real.end() || (mine != assumed.end() && better(mine->first, theirs->first));
+    const bool absent = !extra && (mine == assumed.end() || better(theirs->first, mine->first));
+    ++damage.compared;
+    if (extra || absent || mine->second != theirs->second) ++damage.wrong;
+    if (!absent) ++mine;
+    if (!extra) ++theirs;
+    if (!extra || theirs == real.end()) ++seen;
+  }
+  if (!assumed.empty() && !real.empty())
+    damage.price = std::max(damage.price, std::abs(assumed.begin()->first - real.begin()->first));
+}
+
+}  // namespace
+
+Damage damage(const Book& assumed, const Book& real) {
+  Damage found;
+  compare_side(assumed.bids(), real.bids(), found);
+  compare_side(assumed.offers(), real.offers(), found);
+  return found;
+}
+
 void Replayer::repair(const Message& message) {
+  // With no snapshot before it, there was no book to be wrong about.
+  if (trust_ == Trust::InDoubt) doubted_ = std::move(assumed_);
   if (trust_ != Trust::Trusted) add_doubt(report_, message.time_ms - doubt_since_ms_);
   trusted_.clear();
   assumed_.clear();
@@ -264,11 +299,20 @@ Outcome Replayer::push(const Message& message) {
             message.checksum->value;
     if (possible && matches) {
       book_at_ = message.last;
+      if (doubted_) {
+        const Damage found = damage(*doubted_, trusted_);
+        for (auto gap = report_.gaps.rbegin(); gap != report_.gaps.rend(); ++gap) {
+          if (gap->repaired_index != next_index_) break;
+          gap->damage = found;
+        }
+      }
     } else {
       trusted_.roll_back(undo_);
       doubt(possible ? Cause::Checksum : Cause::Impossible, message.first);
     }
   }
+
+  doubted_.reset();
 
   if (trust_ == Trust::Trusted) {
     report_.trusted_through = book_at_;

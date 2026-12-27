@@ -16,6 +16,11 @@ export interface Gap {
   repaired_by: number | null;
   repaired_index: number | null;
   repaired_ms: number | null;
+  /** How wrong the ten best levels of each side were when a snapshot replaced them. */
+  levels_compared?: number;
+  levels_wrong?: number;
+  /** The larger error in the best bid or the best offer. */
+  price_error?: string;
 }
 
 export interface Report {
@@ -79,6 +84,14 @@ export interface BookAt {
   trusted_through: number | null;
 }
 
+export interface History {
+  rows: number;
+  low: string;
+  high: string;
+  /** `cells` holds one character a price band, lowest first. */
+  columns: { at: number; trusted: boolean; bid: string | null; offer: string | null; cells: string }[];
+}
+
 export interface Found {
   index: number | null;
   matches: number;
@@ -97,6 +110,7 @@ interface Exports {
   report(capture: number): number;
   messages(capture: number, from: number, count: number): number;
   book(capture: number, index: number, depth: number): number;
+  history(capture: number, columns: number, rows: number): number;
   find(capture: number, number: number): number;
   sound(capture: number): number;
 }
@@ -144,6 +158,10 @@ export class Capture {
   }
   book(index: number, depth: number): BookAt | null {
     return JSON.parse(this.#read(this.#engine.book(this.#handle, index, depth)));
+  }
+  /** The market over the whole recording, or null if it never had a book. */
+  history(columns: number, rows: number): History | null {
+    return JSON.parse(this.#read(this.#engine.history(this.#handle, columns, rows)));
   }
   find(number: number): Found {
     return JSON.parse(this.#read(this.#engine.find(this.#handle, number)));

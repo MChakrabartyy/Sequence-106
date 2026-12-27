@@ -91,6 +91,15 @@ enum class Cause : std::uint8_t {
   NoSnapshot,  // the recording began without a starting book
 };
 
+// How far a book built without the lost messages had drifted from the real one,
+// over the ten best levels of each side, when a snapshot showed the truth.
+struct Damage {
+  std::size_t compared = 0;  // levels in either book, down to the real tenth
+  std::size_t wrong = 0;     // of those, the ones missing, extra or of another size
+  std::int64_t price = 0;    // the larger error in the best bid or the best offer
+};
+Damage damage(const Book& assumed, const Book& real);
+
 struct Gap {
   Cause cause = Cause::Missing;
   std::uint64_t first = 0;     // first missing number; Missing only
@@ -100,6 +109,7 @@ struct Gap {
   std::int64_t start_ms = 0;  // time of the last trusted message
   std::optional<std::size_t> repaired_index;
   std::int64_t repaired_ms = 0;
+  std::optional<Damage> damage;
 };
 
 struct Report {
@@ -139,6 +149,7 @@ class Replayer {
   Trust trust_ = Trust::NoSnapshot;
   Book trusted_;
   Book assumed_;  // in use only while the book is not trusted
+  std::optional<Book> doubted_;  // what a snapshot has just replaced
   Report report_;
   std::vector<Before> undo_;
   std::optional<std::uint64_t> last_seen_;  // last number on the stream

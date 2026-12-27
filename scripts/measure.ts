@@ -27,7 +27,7 @@ const best = (side: Side, bids: boolean) =>
   [...side].sort((a, b) => (bids ? b[0] - a[0] : a[0] - b[0])).slice(0, 100).map(([price, size]) => `${price}:${size}`).join();
 const cents = (levels: [string, string][]) => levels.map(([price, size]) => `${Math.round(Number(price) * 100)}:${Number(size)}`).join();
 
-const total = { removed: 0, reported: 0, exact: 0, checked: 0, wrongTrusted: 0, doubted: 0, wrongAnyway: 0, falseAlarms: 0 };
+const total = { removed: 0, reported: 0, exact: 0, checked: 0, wrongTrusted: 0, doubted: 0, wrongAnyway: 0, falseAlarms: 0, gaps: 0, harmful: 0 };
 
 for (let run = 0; run < RUNS; ++run) {
   state = run + 1;
@@ -66,6 +66,11 @@ for (let run = 0; run < RUNS; ++run) {
   const report = capture.report();
   total.removed += removed;
   total.reported += report.missing;
+  for (const gap of report.gaps) {
+    if (gap.levels_wrong === undefined) continue;
+    total.gaps += 1;
+    if (gap.levels_wrong > 0) total.harmful += 1;
+  }
   total.exact += Number(report.missing === removed);
   if (whole && report.gap_count > 0) total.falseAlarms += 1;
   for (let index = 0; index < books.length; index += 5) {
@@ -83,6 +88,7 @@ console.log(`${RUNS} recordings of ${MESSAGES} messages, half of them whole`);
 console.log(`messages removed ${total.removed}, reported missing ${total.reported}, recordings with the exact count ${total.exact} of ${RUNS}`);
 console.log(`whole recordings with a false alarm ${total.falseAlarms} of ${RUNS / 2}`);
 console.log(`books compared ${total.checked}: ${total.wrongTrusted} trusted ones were wrong`);
+console.log(`gaps ended by a snapshot ${total.gaps}, of which ${total.harmful} had left a wrong level among the ten best`);
 console.log(`in doubt ${total.doubted}, of which ${total.wrongAnyway} really were wrong`);
 
 const sample = gunzipSync(readFileSync(new URL('../web/public/sample.jsonl.gz', import.meta.url)));

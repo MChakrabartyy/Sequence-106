@@ -1,23 +1,25 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { SavedRecording } from '../../../shared/api.ts';
-import type { Report } from '../../../shared/engine.ts';
+import type { History, Report } from '../../../shared/engine.ts';
 import { LIMITS } from '../../../shared/limits.ts';
 import { api } from '../api.ts';
 import { openCapture } from '../engine.ts';
-import { type Recording, useLoad, useRecording } from '../load.ts';
+import { COLUMNS, ROWS } from '../map.tsx';
+import { type Recording, useCapture, useLoad, useRecording } from '../load.ts';
 import { Copy, Dialog, download, GapTable, Stat, Timeline, useTitle, Waiting } from '../parts.tsx';
 import { go, Link } from '../router.tsx';
 import { removeLocal, updateLocal } from '../store.ts';
 import { count, day, explain, FORMATS, headline, lasted, percent, plural, size } from '../words.ts';
 
 /** Everything a report says without the recording behind it, as shared links show it. */
-export function ReportBody({ report, replay }: { report: Report; replay?: string }) {
+export function ReportBody({ report, replay, history }: { report: Report; replay?: string; history?: History | null }) {
   const timed = report.duration_ms > 0;
   return (
     <>
       <div className="wrap">
         <p className="lead">{explain(report)}</p>
-        <Timeline report={report} {...(replay && { onPick: (gap) => go(`${replay}?at=${gap.found_index}`) })} />
+        <Timeline report={report} {...(history !== undefined && { history })} {...(replay && { onPick: (gap) => go(`${replay}?at=${gap.found_index}`), onMove: (index) => go(`${replay}?at=${index}`) })} />
+        {history && <p className="legend"><span className="is-offer">Offers</span><span className="is-bid">Bids</span><span className="is-doubt">In doubt</span>Darker means more is resting there. Pick a moment to replay it.</p>}
       </div>
       <dl className="wrap stats">
         <Stat label="Messages received" value={count(report.received)} />
@@ -46,6 +48,8 @@ export function ReportPage({ id }: { id: string }) {
 
 function Loaded({ recording, reload }: { recording: Recording; reload: () => void }) {
   const { report, local } = recording;
+  const capture = useCapture(recording);
+  const history = useMemo(() => (capture.state === 'ready' ? capture.value.history(COLUMNS, ROWS) ?? undefined : capture.state === 'failed' ? undefined : null), [capture]);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'save' | 'delete' | null>(null);
@@ -95,7 +99,7 @@ function Loaded({ recording, reload }: { recording: Recording; reload: () => voi
       {local && report.markets.length > 1 && (
         <p className="wrap"><label className="field inline">Market<select value={report.market} disabled={busy !== null} onChange={(event) => chooseMarket(event.target.value)}>{report.markets.map((market) => <option key={market}>{market}</option>)}</select></label></p>
       )}
-      <ReportBody report={report} replay={`/recordings/${recording.id}/replay`} />
+      <ReportBody report={report} replay={`/recordings/${recording.id}/replay`} {...(history !== undefined && { history })} />
       {recording.place === 'sample' ? (
         <p className="wrap foot-note">This recording is made up. Its market is a random walk, and 48 messages were taken out on purpose to show how a report looks.</p>
       ) : (

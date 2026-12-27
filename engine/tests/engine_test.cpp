@@ -86,6 +86,39 @@ static void lost_106() {
   CHECK(has(sound, "105,") && !has(sound, "107,"));
 }
 
+// How wrong prices got is only known once a snapshot shows the real book.
+static void damage_done() {
+  Capture open_gap;
+  check_text(open_gap, example(106));
+  CHECK(!gap_of(open_gap.report()).damage);
+
+  // The real book: 100.00 was cancelled, everything else had arrived.
+  Capture capture;
+  check_text(capture, example(106) +
+                          "108,8000,snapshot,offer,100.02,25\n108,8000,snapshot,offer,100.03,40\n"
+                          "108,8000,snapshot,offer,100.05,60\n108,8000,snapshot,bid,99.98,70\n");
+  const auto found = gap_of(capture.report()).damage;
+  CHECK(found && found->compared == 5 && found->wrong == 1 && found->price == dec("0.02"));
+  CHECK(has(report_json(capture), "\"levels_compared\":5,\"levels_wrong\":1,\"price_error\":\"0.02\""));
+
+  const Damage none = damage(capture.at(6).trusted(), capture.at(6).trusted());
+  CHECK(none.compared == 4 && none.wrong == 0 && none.price == 0);
+  CHECK(damage(Book{}, capture.at(6).trusted()).wrong == 4);
+  CHECK(damage(capture.at(6).trusted(), Book{}).wrong == 4);
+}
+
+static void market_history() {
+  Capture empty;
+  CHECK(history_json(empty, 10, 10) == "null");
+  Capture capture;
+  check_text(capture, example(106));
+  const std::string all = history_json(capture, 6, 8);
+  CHECK(has(all, "\"at\":5,\"trusted\":false,\"bid\":\"100\",\"offer\":\"100.02\""));
+  CHECK(has(all, "\"at\":4,\"trusted\":true"));
+  // More columns than messages, and sizes nobody should ask for.
+  CHECK(!history_json(capture, 100000, 100000).empty() && !history_json(capture, 0, 0).empty());
+}
+
 static void csv_rules() {
   Capture repeated;
   check_text(repeated, example() + "107,7000,add,offer,100.02,25\n105,8000,add,bid,1,1\n");
@@ -347,6 +380,7 @@ static void damaged_files() {
     capture.finish();
     report_json(capture);
     messages_json(capture, 0, 1000);
+    history_json(capture, 20, 20);
     if (!capture.entries().empty()) book_json(capture, random() % capture.entries().size(), 10);
     capture.sound();
   }
@@ -376,6 +410,8 @@ int main() {
   decimals();
   complete_example();
   lost_106();
+  damage_done();
+  market_history();
   csv_rules();
   kraken_published_checksum();
   coinbase_connection();
