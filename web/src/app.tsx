@@ -52,7 +52,7 @@ export function App() {
       <main id="main" tabIndex={-1}><Safe key={path}>{page(path)}</Safe></main>
       <footer className="site">
         <p>Sequence 106 is free. It is not connected to any exchange, and nothing here is trading advice.</p>
-        <nav aria-label="More"><Link href="/recordings/sample">Sample report</Link><Link href="/data">Your data</Link><a href="/v1/openapi.json">OpenAPI file</a></nav>
+        <nav aria-label="More"><Link href="/recordings/sample">Sample report</Link><Link href="/data">Your data</Link><a href="/v1/openapi.json">OpenAPI file</a><a href="/licences.txt">Licences</a></nav>
       </footer>
     </>
   );
