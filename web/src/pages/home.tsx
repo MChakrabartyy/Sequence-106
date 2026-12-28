@@ -1,49 +1,48 @@
+import { OpenFile } from '../open-file.tsx';
+import { Copy, useTitle } from '../parts.tsx';
 import { Link } from '../router.tsx';
-import { useTitle } from '../parts.tsx';
+import { WideMarket } from '../samples.tsx';
 import { Example } from './example.tsx';
-
-const DOES = [
-  ['Finds missing, repeated and late messages', 'Using the numbers Coinbase and Binance put on their messages, and the checksums Kraken sends.'],
-  ['Marks every price it cannot vouch for', 'From the gap until the next snapshot, and says how long that was.'],
-  ['Rebuilds the book after any single message', 'Step through it, or jump to a number.'],
-  ['Answers from the website, an API or your AI assistant', 'One engine does all three, so they always agree.'],
-];
-const DOES_NOT = [
-  ['Bring back a lost message', 'Nor guess what it said.'],
-  ['Place trades, predict prices or give advice', 'It only says whether the data is whole.'],
-  ['Sell or republish exchange data', 'Shared reports leave out every price.'],
-  ['Count what Kraken lost', 'Kraken does not number its messages. Its checksum covers the ten best prices a side, so a loss deeper in the book can go unseen.'],
-];
-
-const List = ({ title, items, tone }: { title: string; items: string[][]; tone: string }) => (
-  <div className={tone}>
-    <h2>{title}</h2>
-    <ul className="claims">{items.map(([what, more]) => <li key={what}><strong>{what}</strong><span>{more}</span></li>)}</ul>
-  </div>
-);
 
 export function Home() {
   useTitle('');
+  const { origin } = location;
+  const call = `curl -O ${origin}/example.csv\ncurl --data-binary @example.csv \\\n  ${origin}/v1/check`;
   return (
     <>
       <div className="wrap hero">
         <h1>Find the market message you never received</h1>
         <div>
-          <p>Sequence 106 checks an order book recording for missing messages, shows which prices you can still trust, and lets you replay the rest.</p>
-          <p className="actions"><Link className="button primary" href="/record">Record a market</Link><Link className="button" href="/recordings/sample">See a sample report</Link></p>
+          <p>Sequence 106 checks an order book recording for losses, and shows which prices you can still trust.</p>
+          <p className="actions"><Link className="button primary" href="/record">Record a market</Link><a href="#yours">or open a file you have</a></p>
         </div>
       </div>
       <Example />
-      <section className="band">
-        <div className="wrap three">
-          <div><h2>Bring a recording</h2><p>Open a Coinbase, Binance or Kraken capture, or a plain CSV. Or record a live market in this browser. Nothing is uploaded unless you save it.</p></div>
-          <div><h2>See what broke</h2><p>See the market over the whole recording with every gap marked, what was lost, and how wrong your prices had become.</p></div>
-          <div><h2>Keep what is sound</h2><p>Export only the stretches with no doubt in them, before they reach a backtest or a model.</p></div>
+
+      <section aria-labelledby="market">
+        <div className="wrap over-map">
+          <h2 id="market">Ten minutes of a market, 48 messages short</h2>
+          <p>This is a real report on a generated recording. <Link href="/recordings/sample">Open the report</Link></p>
+        </div>
+        <WideMarket id="sample" />
+      </section>
+
+      <section className="band proof">
+        <div className="wrap">
+          <p className="claim">4,047 messages taken out of 500 generated recordings. 4,047 reported missing.</p>
+          <div>
+            <p>Another 500 were left whole, and none of them raised an alarm. <Link href="/limits#measured">How it was measured</Link></p>
+            <h2>Ask from your own code</h2>
+            <div className="code"><pre className="mono" tabIndex={0}>{call}</pre><Copy text={call} /></div>
+            <p>The website, the API and the MCP server for AI assistants run the same engine, so they cannot disagree. <Link href="/api">Read about both</Link></p>
+          </div>
         </div>
       </section>
-      <section className="wrap section two">
-        <List title="What it does" items={DOES} tone="does" />
-        <List title="What it does not do" items={DOES_NOT} tone="does-not" />
+
+      <section className="wrap yours" id="yours" aria-labelledby="yours-title">
+        <h2 id="yours-title">Check yours</h2>
+        <OpenFile />
+        <p>It cannot bring back a lost message, and on Kraken a loss deep in the book can go unseen. <Link href="/limits">What it can and cannot see</Link></p>
       </section>
     </>
   );

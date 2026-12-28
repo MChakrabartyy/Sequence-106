@@ -1,15 +1,13 @@
-import { type DragEvent, useRef, useState } from 'react';
 import type { RecordingSummary } from '../../../shared/api.ts';
-import { isGzip, pack } from '../../../shared/bytes.ts';
 import type { Report } from '../../../shared/engine.ts';
-import { LIMITS } from '../../../shared/limits.ts';
 import { api } from '../api.ts';
-import { openCapture } from '../engine.ts';
-import { loadSample, SAMPLE_NAME, useLoad } from '../load.ts';
+import { SAMPLES, useLoad } from '../load.ts';
+import { OpenFile } from '../open-file.tsx';
 import { useTitle } from '../parts.tsx';
-import { go, Link } from '../router.tsx';
-import { addLocal, listLocal, type LocalRecording } from '../store.ts';
-import { count, day, FORMATS, size, verdict } from '../words.ts';
+import { Link } from '../router.tsx';
+import { Strip, useDrawn } from '../samples.tsx';
+import { listLocal, type LocalRecording } from '../store.ts';
+import { count, day, FORMATS, verdict } from '../words.ts';
 
 export function Verdict({ report }: { report: Report }) {
   const { text, tone } = verdict(report);
@@ -27,45 +25,25 @@ const Row = ({ href, name, source, amount, kept, result }: { href: string; name:
   </tr>
 );
 
+function Sample({ id, name, made }: { id: string; name: string; made: string }) {
+  const drawn = useDrawn(id, 200, 40);
+  const report = drawn.state === 'ready' ? drawn.value.recording.report : null;
+  return (
+    <li>
+      <div>
+        <h3><Link href={`/recordings/${id}`}>{name}</Link></h3>
+        <p>{made}</p>
+        <p className="quiet">{report ? <><Verdict report={report} />, {count(report.messages)} messages in {FORMATS[report.format]} format</> : 'Checking'}</p>
+      </div>
+      <Strip drawn={drawn} />
+    </li>
+  );
+}
+
 export function Recordings() {
   useTitle('Recordings');
   const [local] = useLoad<LocalRecording[]>(listLocal, 'local');
   const [online] = useLoad(api.list, 'online');
-  const [sample] = useLoad(loadSample, 'sample');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
-  const picker = useRef<HTMLInputElement>(null);
-
-  async function take(file: File | undefined) {
-    if (!file || busy) return;
-    setProblem(null);
-    setBusy(`Checking ${file.name}`);
-    try {
-      if (file.size > LIMITS.browserBytes) throw new Error(`That file is ${size(file.size)}. The largest is ${size(LIMITS.browserBytes)}.`);
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const report = (await openCapture(bytes).catch((error) => {
-        throw isGzip(bytes) && error instanceof TypeError ? new Error('That gzip file is damaged or incomplete.') : error;
-      })).report();
-      if (report.messages === 0)
-        throw new Error(report.first_problem ? `No order book messages were found. Line ${report.first_unreadable_line}: ${report.first_problem}` : 'No order book messages were found in that file.');
-      const packed = isGzip(bytes) ? bytes : await pack(bytes);
-      const id = await addLocal({
-        name: file.name.replace(/(\.(jsonl?|ndjson|csv|txt|log))?(\.gz)?$/i, '').slice(0, 80) || 'Recording',
-        source: 'uploaded', created_ms: Date.now(), market: report.market, bytes: packed.length, report, drills: 0, saved_id: null,
-      }, packed);
-      go(`/recordings/${id}`);
-    } catch (error) {
-      setProblem((error as Error).message);
-      setBusy(null);
-    }
-  }
-  const drop = (event: DragEvent) => {
-    event.preventDefault();
-    setOver(false);
-    take(event.dataTransfer.files[0]);
-  };
-
   const mine = local.state === 'ready' ? local.value : [];
   const alsoHere = new Set(mine.map((row) => row.saved_id));
   const elsewhere = online.state === 'ready' ? online.value.filter((row) => !alsoHere.has(row.id)) : [];
@@ -74,33 +52,33 @@ export function Recordings() {
     <>
       <div className="wrap title">
         <h1>Recordings</h1>
-        <p className="actions"><Link className="button" href="/record">Record a market</Link><button type="button" className="button primary" disabled={busy !== null} onClick={() => picker.current?.click()}>Open a file</button></p>
-        <input ref={picker} type="file" hidden data-testid="file" onChange={(event) => { take(event.target.files?.[0]); event.target.value = ''; }} />
+        <p className="actions"><Link className="button" href="/record">Record a market</Link></p>
       </div>
-      <div className="wrap">
-        <div className={over ? 'drop over' : 'drop'} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
-          {busy ? <p role="status"><strong>{busy}</strong></p> : problem ? <p role="alert" className="bad"><strong>{problem}</strong></p> : <p><strong>Drop a capture here.</strong> Coinbase, Binance or Kraken messages, one a line, or <Link href="/api#csv">a CSV</Link>. Gzipped or not, up to {size(LIMITS.browserBytes)}. It is checked in this browser and not uploaded.</p>}
-        </div>
-      </div>
-      <div className="wrap section scroll">
-        <table className="table recordings">
-          <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Messages</th><th scope="col">Kept</th><th scope="col">Result</th></tr></thead>
-          <tbody>
-            {mine.map((row) => (
-              <Row key={row.id} href={`/recordings/${row.id}`} name={row.name} source={`${FORMATS[row.report.format]}, ${row.source}`} amount={count(row.report.messages)}
-                kept={row.saved_id ? 'This browser and online' : 'This browser'} result={<Verdict report={row.report} />} />
-            ))}
-            {elsewhere.map((row) => (
-              <Row key={row.id} href={`/recordings/${row.id}`} name={row.name} source={FORMATS[row.format]} amount={count(row.messages)} kept={`Online until ${day(row.expires_ms)}`} result={<Online row={row} />} />
-            ))}
-            {sample.state === 'ready' && (
-              <Row href="/recordings/sample" name={SAMPLE_NAME} source="Made up" amount={count(sample.value.report.messages)} kept="Always here" result={<Verdict report={sample.value.report} />} />
-            )}
-          </tbody>
-        </table>
+      <div className="wrap"><OpenFile /></div>
+      <section className="wrap section scroll">
+        <h2>Yours</h2>
+        {mine.length + elsewhere.length > 0 ? (
+          <table className="table recordings">
+            <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Messages</th><th scope="col">Kept</th><th scope="col">Result</th></tr></thead>
+            <tbody>
+              {mine.map((row) => (
+                <Row key={row.id} href={`/recordings/${row.id}`} name={row.name} source={`${FORMATS[row.report.format]}, ${row.source}`} amount={count(row.report.messages)}
+                  kept={row.saved_id ? 'This browser and online' : 'This browser'} result={<Verdict report={row.report} />} />
+              ))}
+              {elsewhere.map((row) => (
+                <Row key={row.id} href={`/recordings/${row.id}`} name={row.name} source={FORMATS[row.format]} amount={count(row.messages)} kept={`Online until ${day(row.expires_ms)}`} result={<Online row={row} />} />
+              ))}
+            </tbody>
+          </table>
+        ) : local.state !== 'failed' && <p className="quiet">{local.state === 'loading' ? 'Looking in this browser' : 'None yet. What you open or record is listed here, and stays in this browser.'}</p>}
         {local.state === 'failed' && <p className="bad" role="alert">This browser will not let Sequence 106 keep recordings. A private window can cause that.</p>}
         {online.state === 'failed' && <p className="quiet">Recordings saved online are not shown. {online.message}</p>}
-      </div>
+      </section>
+      <section className="wrap section">
+        <h2>Samples to try</h2>
+        <p>All five are generated, not recorded from an exchange. Each has a fault made on purpose, except the last.</p>
+        <ul className="samples">{SAMPLES.map((sample) => <Sample key={sample.id} {...sample} />)}</ul>
+      </section>
     </>
   );
 }

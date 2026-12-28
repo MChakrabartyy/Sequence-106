@@ -16,7 +16,14 @@ export interface Recording {
   saved_id: string | null;
 }
 
-export const SAMPLE_NAME = 'Ten-minute sample';
+/** Recordings made by `scripts/make-sample.ts`, each with a different fault. */
+export const SAMPLES = [
+  { id: 'sample', path: '/sample.jsonl.gz', name: 'Three gaps in ten minutes', made: '48 messages were taken out, in three places.' },
+  { id: 'sample-fall', path: '/samples/fall.jsonl.gz', name: 'Losses during a fall', made: 'Updates were taken out while the price fell fastest.' },
+  { id: 'sample-drop', path: '/samples/drop.jsonl.gz', name: 'A dropped connection', made: 'Nothing was recorded for 31 seconds, and then the numbers began again.' },
+  { id: 'sample-checksum', path: '/samples/checksum.jsonl.gz', name: 'Losses only a checksum shows', made: 'Messages without numbers were taken out in two places.' },
+  { id: 'sample-whole', path: '/samples/whole.jsonl.gz', name: 'Nothing missing', made: 'Nothing was taken out, so there is nothing to find.' },
+] as const;
 
 const publicFile = (path: string) => async () => {
   const response = await fetch(path);
@@ -24,21 +31,24 @@ const publicFile = (path: string) => async () => {
   return new Uint8Array(await response.arrayBuffer());
 };
 
-let sample: Promise<Recording> | null = null;
-export function loadSample(): Promise<Recording> {
-  sample ??= (async () => {
-    const bytes = await publicFile('/sample.jsonl.gz')();
+const samples = new Map<string, Promise<Recording>>();
+export function loadSample(id: string): Promise<Recording> {
+  const known = samples.get(id);
+  if (known) return known;
+  const loading = (async () => {
+    const sample = SAMPLES.find((one) => one.id === id);
+    if (!sample) throw new RequestFailed(404, 'There is no sample at this address.');
+    const bytes = await publicFile(sample.path)();
     const report = (await openCapture(bytes)).report();
-    return { id: 'sample', name: SAMPLE_NAME, place: 'sample' as const, report, file: async () => bytes, local: null, saved_id: null };
-  })().catch((error) => {
-    sample = null;
-    throw error;
-  });
-  return sample;
+    return { id, name: sample.name, place: 'sample' as const, report, file: async () => bytes, local: null, saved_id: null };
+  })();
+  samples.set(id, loading);
+  loading.catch(() => samples.delete(id));
+  return loading;
 }
 
 async function find(id: string): Promise<Recording> {
-  if (id === 'sample') return loadSample();
+  if (id.startsWith('sample')) return loadSample(id);
   if (id.startsWith('b')) {
     const local = await findLocal(id);
     if (local)

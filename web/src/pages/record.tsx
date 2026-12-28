@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { pack } from '../../../shared/bytes.ts';
 import { openCapture } from '../engine.ts';
-import { Stat, useTitle } from '../parts.tsx';
+import { Stat, Timeline, useTitle } from '../parts.tsx';
 import { type Exchange, FEEDS, MAX_BYTES, type Progress, Recorder } from '../recorder.ts';
-import { go, setGuard } from '../router.tsx';
+import { go, Link, setGuard } from '../router.tsx';
 import { addLocal } from '../store.ts';
-import { count, lasted, size } from '../words.ts';
+import { Strip, useDrawn } from '../samples.tsx';
+import { count, headline, lasted, size } from '../words.ts';
 
 export function RecordPage() {
   useTitle('Record a market');
@@ -17,8 +18,6 @@ export function RecordPage() {
     <>
       <div className="wrap title"><h1>Record a market</h1></div>
       <form className="wrap start" onSubmit={(event) => { event.preventDefault(); setRecorder(new Recorder({ exchange, symbol }, () => {})); }}>
-<div>
-        <p className="lead">The exchange sends its public order book straight to this browser tab. No account is needed, and nothing passes through Sequence 106.</p>
         <div className="fields">
           <label className="field">Exchange
             <select value={exchange} onChange={(event) => { const next = event.target.value as Exchange; setExchange(next); setSymbol(FEEDS[next].markets[0]!); }}>
@@ -30,19 +29,27 @@ export function RecordPage() {
           </label>
           <button type="submit" className="button primary">Start recording</button>
         </div>
-        <p className="quiet">
-          {exchange === 'coinbase' ? 'Coinbase numbers every message, so a gap shows exactly what was lost.'
+        <div>
+          <p><strong>{exchange === 'coinbase' ? 'Coinbase numbers every message, so a gap shows exactly what was lost.'
             : exchange === 'binance' ? 'Binance numbers every update, so a gap shows exactly what was lost. It is blocked in some countries.'
-            : 'Kraken sends a checksum with every message instead of a number. It covers the ten best prices a side, so a loss there shows as a mismatch, but a loss deeper in the book can go unseen.'}
-        </p>
+            : 'Kraken sends checksums, not numbers. They cover the ten best prices a side, so a loss deeper in the book can go unseen.'}</strong></p>
+          <p>The exchange sends its public feed straight to this tab. You need no account, and the recording stays in this browser, up to {size(MAX_BYTES)}. While it runs you can lose messages on purpose.</p>
         </div>
-        <ul className="claims">
-          <li><strong>Checked as it arrives</strong><span>Each message is checked the moment it comes in, and a gap is repaired with a new snapshot.</span></li>
-          <li><strong>Break it on purpose</strong><span>Lose messages or drop the connection, and see how quickly it is caught.</span></li>
-          <li><strong>Stop when you like</strong><span>You get a report and a replay. A recording holds up to {size(MAX_BYTES)}, and stays in this browser.</span></li>
-        </ul>
       </form>
+      <Finished />
     </>
+  );
+}
+
+/** What a recording turns into, shown before there is one. */
+function Finished() {
+  const drawn = useDrawn('sample-drop');
+  return (
+    <section className="wrap section finished">
+      <h2>What you get when you stop</h2>
+      <p>{drawn.state === 'ready' && <strong>{headline(drawn.value.recording.report)}. </strong>}The market you recorded, with every doubtful stretch marked. This one is a generated sample whose connection dropped for 31 seconds. <Link href="/recordings/sample-drop">Open its report</Link></p>
+      <Strip drawn={drawn} />
+    </section>
   );
 }
 
@@ -100,6 +107,9 @@ function Live({ recorder: { market }, onEnd }: { recorder: Recorder; onEnd: () =
       </div>
       {(problem ?? progress?.problem) && <p className="wrap bad" role="alert">{problem ?? progress?.problem}</p>}
       {progress?.state === 'full' && <p className="wrap" role="alert"><strong>The recording is full at {size(progress.bytes)}.</strong> Stop and check it to keep it.</p>}
+      <div className="wrap live-map">
+        {progress?.drawn ? <Timeline report={progress.drawn.report} history={progress.drawn.history} /> : <div className="bar map" role="status"><span className="hidden">Waiting for the first messages</span></div>}
+      </div>
       <div className="wrap">
         <div className="pulse" role="img" aria-label="Messages received each second. Seconds in which a gap was found are pink.">
           {Array.from({ length: 72 }, (_, i) => seconds[i - (72 - seconds.length)]).map((second, i) => (
@@ -112,7 +122,7 @@ function Live({ recorder: { market }, onEnd }: { recorder: Recorder; onEnd: () =
         <Stat label="Messages received" value={count(report?.received ?? 0)} />
         <Stat label="Recorded" value={size(progress?.bytes ?? 0)} />
         <Stat label="Gaps so far" value={count(report?.gap_count ?? 0)} bad={(report?.gap_count ?? 0) > 0} />
-        <Stat label="Book right now" value={<span role="status">{state}</span>} bad={state === 'In doubt' || state === 'Reconnecting'} />
+        <Stat label="Book right now" value={<span role="status" data-testid="state">{state}</span>} bad={state === 'In doubt' || state === 'Reconnecting'} />
       </dl>
       <div className="wrap drill">
         <div>
