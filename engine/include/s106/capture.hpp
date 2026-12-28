@@ -62,6 +62,7 @@ class Capture {
     add(std::move(message), offset, line.size(), entries_.size());
   }
   void reject(const char* problem);
+  void set_time(Message& message, std::optional<std::int64_t> time) const;
   // A line that may have changed the book but could not be read, where no number
   // would show that it is missing.
   void add_damaged(std::string_view line, std::size_t offset);

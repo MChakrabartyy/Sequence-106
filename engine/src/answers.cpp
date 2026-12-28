@@ -168,20 +168,24 @@ std::string message_json(const Capture& capture, std::size_t index) {
   return out.done();
 }
 
+// When the recording began and ended. A message without a time says nothing.
+std::pair<std::int64_t, std::int64_t> span_of(const std::vector<Entry>& entries) {
+  const auto first = std::find_if(entries.begin(), entries.end(),
+                                  [](const Entry& entry) { return entry.message.timed; });
+  if (first == entries.end()) return {0, 0};
+  const std::int64_t start = first->message.time_ms;
+  std::int64_t end = start;
+  for (auto entry = first; entry != entries.end(); ++entry)
+    end = std::max(end, entry->message.time_ms);
+  return {start, end};
+}
+
 }  // namespace
 
 std::string report_json(const Capture& capture) {
   const Report report = capture.report();
   const auto& entries = capture.entries();
-  std::int64_t start = 0;
-  std::int64_t end = 0;
-  if (!entries.empty()) {
-    start = entries.front().message.time_ms;
-    for (const Entry& entry : entries) end = std::max(end, entry.message.time_ms);
-    // A snapshot that came first carries no time of its own.
-    for (std::size_t i = 0; start == 0 && i < entries.size(); ++i)
-      start = entries[i].message.time_ms;
-  }
+  const auto [start, end] = span_of(entries);
   const std::int64_t duration = std::max<std::int64_t>(0, end - start);
   // By time when the feed has clocks, and otherwise by message.
   double share = 0;
@@ -265,11 +269,7 @@ std::string history_json(const Capture& capture, std::size_t columns, std::size_
   if (entries.empty()) return "null";
 
   // The entry each column ends on: by time when the feed has clocks.
-  std::int64_t start = 0, end = 0;
-  for (const Entry& entry : entries) {
-    if (start == 0) start = entry.message.time_ms;
-    end = std::max(end, entry.message.time_ms);
-  }
+  const auto [start, end] = span_of(entries);
   const bool timed = end > start;
   std::vector<std::size_t> last(columns, 0);
   for (std::size_t i = 0, column = 0; i < entries.size(); ++i) {

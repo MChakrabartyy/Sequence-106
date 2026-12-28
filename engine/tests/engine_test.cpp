@@ -163,6 +163,20 @@ static void csv_rules() {
     }
   }
 
+  // A repeated row is not a new snapshot that holds nothing else.
+  for (const char* again : {"1,snapshot,offer,11,1\n", "1,snapshot,bid,10,1\n1,snapshot,offer,11,1\n"}) {
+    Capture twice;
+    check_text(twice, open + again + "2,set,bid,9,1\n");
+    CHECK(twice.trust() == Trust::Trusted && twice.report().gaps.empty());
+    CHECK(twice.at(1).trusted().bids().size() == 2 && twice.at(1).trusted().offers().size() == 1);
+  }
+
+  // Zero is a time like any other.
+  Capture zero;
+  check_text(zero, "seq,time_ms,action,side,price,size\n1,0,set,bid,9,1\n2,1000,snapshot,bid,10,1\n3,2000,set,bid,9,1\n");
+  CHECK(has(report_json(zero), "\"start_ms\":0,") && has(report_json(zero), "\"duration_ms\":2000"));
+  CHECK(has(report_json(zero), "\"trusted_share\":0.500000"));
+
   // Repeats say nothing about how much can be trusted.
   std::string repeats = "seq,action,side,price,size\n";
   for (int i = 0; i < 100; ++i) repeats += "1,set,bid,10,1\n";
@@ -389,6 +403,13 @@ static void binance_losses() {
   const auto fetched = [](const char* at) {
     return std::string(R"({"lastUpdateId":)") + at + R"(,"bids":[["10","1"]],"asks":[["11","1"]]})" "\n";
   };
+  // Binance's snapshot has no time, so the clock starts with the first event.
+  Capture clock;
+  check_text(clock, fetched("10") +
+                        R"({"e":"depthUpdate","E":500000,"s":"AB","U":12,"u":12,"b":[],"a":[]})" "\n"
+                        R"({"e":"depthUpdate","E":501000,"s":"AB","U":13,"u":13,"b":[],"a":[]})" "\n");
+  CHECK(clock.report().doubt_ms == 1000 && gap_of(clock.report()).start_ms == 500000);
+
   Capture folded;
   check_text(folded, damaged + next + fetched("10"));
   CHECK(folded.trust() != Trust::Trusted && !has(folded.sound(), "depthUpdate"));

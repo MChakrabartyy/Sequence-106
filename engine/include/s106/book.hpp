@@ -42,6 +42,7 @@ struct Message {
   std::uint64_t first = 0;  // Binance sends ranges; elsewhere first == last.
   std::uint64_t last = 0;
   std::int64_t time_ms = 0;
+  bool timed = true;  // false when the message had no time, and time_ms is a stand-in
   bool snapshot = false;
   // The snapshot was fetched beside the stream (Binance), so its number says
   // where the book stands and nothing about which messages arrived.
@@ -158,6 +159,7 @@ class Replayer {
   std::optional<std::uint64_t> last_seen_;  // last number on the stream
   std::optional<std::uint64_t> book_at_;    // number the book stands at
   std::size_t next_index_ = 0;
+  bool clock_started_ = false;
   std::int64_t last_trusted_ms_ = 0;
   std::int64_t now_ms_ = 0;
   std::int64_t doubt_since_ms_ = 0;

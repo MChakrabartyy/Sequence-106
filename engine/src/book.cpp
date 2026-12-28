@@ -259,7 +259,15 @@ Outcome Replayer::push(const Message& message) {
   const bool first_message = next_index_ == 0;
   now_ms_ = std::max(now_ms_, message.time_ms);
   if (!message.out_of_band) ++report_.received;
-  if (first_message) last_trusted_ms_ = doubt_since_ms_ = message.time_ms;
+  if (message.timed && !clock_started_) {
+    // Whatever came first without a time is taken to have come just now.
+    clock_started_ = true;
+    last_trusted_ms_ = doubt_since_ms_ = last_snapshot_ms_ = message.time_ms;
+    for (Gap& gap : report_.gaps) {
+      gap.start_ms = message.time_ms;
+      if (gap.repaired_ms) gap.repaired_ms = message.time_ms;
+    }
+  }
 
   if (message.restart) {
     // Without numbers, a new snapshot asked for after a mismatch looks like a new

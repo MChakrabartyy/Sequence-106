@@ -229,10 +229,16 @@ void Capture::add(Message message, std::size_t offset, std::size_t length,
   entries_.push_back(std::move(entry));
 }
 
+void Capture::set_time(Message& message, std::optional<std::int64_t> time) const {
+  message.time_ms = time.value_or(now());
+  message.timed = time.has_value();
+}
+
 void Capture::add_damaged(std::string_view line, std::size_t offset) {
   Message message;
   message.first = message.last = entries_.size() + 1;
   message.time_ms = now();
+  message.timed = false;
   message.damaged = true;
   add(std::move(message), line, offset);
 }
@@ -299,7 +305,7 @@ void Capture::read_coinbase(yyjson_val* root, std::string_view line, std::size_t
   if (!number) return reject("sequence_num is not a whole number.");
   Message message;
   message.first = message.last = *number;
-  message.time_ms = parse_time(text_at(root, "timestamp")).value_or(now());
+  set_time(message, parse_time(text_at(root, "timestamp")));
 
   // Every channel on the connection shares one numbering, so a message for
   // another channel or market still counts, with nothing to apply.
@@ -320,6 +326,7 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
   if (yyjson_val* wrapped = yyjson_obj_get(root, "data")) root = wrapped;
   Message message;
   message.time_ms = now();
+  message.timed = false;
 
   if (const auto snapshot_at = number_at(root, "lastUpdateId")) {
     const auto symbol = text_at(root, "symbol");
@@ -357,7 +364,7 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
   if (!first || !last || *first > *last) return reject("The update IDs could not be read.");
   message.first = *first;
   message.last = *last;
-  message.time_ms = parse_integer<std::int64_t>(text_at(root, "E")).value_or(now());
+  set_time(message, parse_integer<std::int64_t>(text_at(root, "E")));
   if (!read_pairs(yyjson_obj_get(root, "b"), Side::Bid, message.changes) ||
       !read_pairs(yyjson_obj_get(root, "a"), Side::Offer, message.changes)) {
     reject("A price level could not be read exactly.");
@@ -378,7 +385,7 @@ void Capture::read_kraken(yyjson_val* root, std::string_view line, std::size_t o
   Message message;
   // Kraken sends no numbers, so messages are counted as they are read.
   message.first = message.last = entries_.size() + 1;
-  message.time_ms = parse_time(text_at(data, "timestamp")).value_or(now());
+  set_time(message, parse_time(text_at(data, "timestamp")));
   message.snapshot = text_at(root, "type") == "snapshot";
   message.restart = message.snapshot && !entries_.empty();
   if (!read_levels(yyjson_obj_get(data, "bids"), Side::Bid, message.changes) ||
@@ -481,13 +488,18 @@ void Capture::read_csv(std::string_view line, std::size_t offset) {
   // Rows that share a number are one message. The same row twice is a repeat.
   const bool same_number = pending_ && pending_->message.last == *number;
   const bool repeated = same_number && pending_rows_.contains(std::string(line));
+  if (repeated && pending_->message.snapshot && (action == "snapshot" || action == "empty")) {
+    // Saying a level twice changes nothing. Taken as a new snapshot, this one row
+    // would replace the whole book.
+    pending_->length = offset + line.size() - pending_->offset;
+    return;
+  }
   if (!same_number || repeated) {
     flush_csv();
     pending_.emplace();
     pending_->offset = offset;
     pending_->message.first = pending_->message.last = *number;
-    const auto time = parse_integer<std::int64_t>(cell(columns_.time));
-    pending_->message.time_ms = time.value_or(now());
+    set_time(pending_->message, parse_integer<std::int64_t>(cell(columns_.time)));
     pending_->message.damaged = next_damaged_;
     next_damaged_ = false;
   }
