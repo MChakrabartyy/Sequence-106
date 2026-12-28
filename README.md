@@ -1,6 +1,6 @@
 # Sequence 106
 
-Finds the market message you never received.
+Finds the market message you never received. **[Open Sequence 106](https://sequence-106.maniishaachakraborty.workers.dev)**
 
 An exchange sends its order book as a stream of numbered messages. Lose one, and every price you work out afterwards may be wrong without looking wrong. Sequence 106 reads a recording of that stream, lists what is missing, shows which prices can still be trusted, measures how wrong they had become, and replays the book message by message.
 
@@ -39,11 +39,15 @@ From `node scripts/measure.ts`, on made-up markets with messages taken out at ra
 | Gaps that had left a wrong level among the ten best a side when a snapshot came | 1,701 of 3,154 (54%) |
 | Time to check the 5,801-message sample | about 10 ms in Node |
 
-Live recording has been tested against stand-ins that follow the exchanges' documentation, not yet against the exchanges themselves.
+Live recording was tried on the real Coinbase, Kraken and Binance feeds on 27 and 28 December 2026, half a minute at a time. Lost messages and a dropped connection were caught on all three, and each was repaired within three seconds.
 
-## How it is built
+## Architecture
 
 One C++20 engine, compiled to a 132 KB WebAssembly file, does all the checking. The website runs it in the browser, so a file is only uploaded if you save it. The API and the MCP server run the same file, so the three cannot disagree.
+
+[<picture><source media="(prefers-color-scheme: dark)" srcset="docs/architecture/map-dark.svg"><img src="docs/architecture/map-light.svg" alt="A graph of the parts of Sequence 106 and how they depend on each other"></picture>](docs/architecture/README.md)
+
+Each dot is a note in [`docs/architecture`](docs/architecture/README.md): what the part is for, which files hold it and how it fails. The folder also opens as an Obsidian vault. Start with the [three main flows](docs/architecture/flows.md), the [security](docs/architecture/security.md), or why [doubt lasts until a snapshot](docs/architecture/decisions/doubt-until-snapshot.md).
 
 | Folder | What is in it |
 |---|---|
@@ -52,8 +56,6 @@ One C++20 engine, compiled to a 132 KB WebAssembly file, does all the checking. 
 | `server/` | The API and MCP server, for Cloudflare Workers or Node |
 | `web/` | The website, in React |
 | `test/`, `e2e/` | Tests of the server, and of the website in a browser |
-
-On Cloudflare the engine runs inside a Durable Object, which also stores saved captures. D1 holds names, reports and request counts. On Node, both are one SQLite file.
 
 ## Run it
 
