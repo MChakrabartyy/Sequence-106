@@ -426,6 +426,22 @@ static void binance_losses() {
   check_text(later, damaged + next + fetched("10") + fetched("11"));
   CHECK(later.trust() == Trust::Trusted && later.report().trusted_through == 12u);
 
+  // Snapshots ahead of the stream, answered in the wrong order.
+  const auto event = [](const char* id) {
+    return std::string(R"({"e":"depthUpdate","E":3,"s":"AB","U":)") + id + R"(,"u":)" + id +
+           R"(,"b":[],"a":[["12","x"]]})" "\n";
+  };
+  for (const std::string& before : {std::string(), next}) {
+    Capture swapped;
+    check_text(swapped, before + R"({"lastUpdateId":110,"bids":[["7","1"]],"asks":[["11","1"]]})" "\n" + fetched("105"));
+    CHECK(swapped.trust() == Trust::Trusted && swapped.report().trusted_through == 110u);
+    CHECK(swapped.at(swapped.entries().size() - 1).trusted().bids().begin()->first == parse_decimal("7"));
+  }
+  // Once that book is in doubt, an older but whole one is worth having.
+  Capture spoiled;
+  check_text(spoiled, next + fetched("110") + event("13") + fetched("14"));
+  CHECK(spoiled.trust() == Trust::Trusted && spoiled.report().trusted_through == 14u);
+
   // A file full of old snapshots must not make the engine copy the same updates for ever.
   std::string stale = fetched("10");
   for (int i = 11; i < 211; ++i) {

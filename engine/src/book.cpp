@@ -283,9 +283,14 @@ Outcome Replayer::push(const Message& message) {
   // An old number was seen before, or came too late to use. A snapshot fetched
   // beside the stream can be older than the book, and then it is no use either.
   // An in-stream snapshot always counts: its numbering may have started again.
-  const bool can_be_old = message.out_of_band || !message.snapshot;
-  if (last_seen_ && can_be_old &&
-      (message.out_of_band ? message.last < *last_seen_ : message.last <= *last_seen_)) {
+  // Two fetched snapshots can also arrive in the wrong order, ahead of the stream.
+  bool old = false;
+  if (message.out_of_band)
+    old = (last_seen_ && message.last < *last_seen_) ||
+          (trust_ == Trust::Trusted && book_at_ && message.last < *book_at_);
+  else if (!message.snapshot)
+    old = last_seen_ && message.last <= *last_seen_;
+  if (old) {
     ++next_index_;
     if (!message.out_of_band) ++report_.ignored;
     return Outcome::Ignored;
