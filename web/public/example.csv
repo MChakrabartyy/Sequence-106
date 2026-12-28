@@ -1,0 +1,8 @@
+seq,time_ms,action,side,price,size
+101,1000,empty,,,
+101,1000,add,offer,100.03,40
+102,2000,add,offer,100.05,60
+103,3000,add,bid,99.98,70
+104,4000,add,bid,100.00,50
+105,5000,fill,bid,100.00,20
+107,7000,add,offer,100.02,25
