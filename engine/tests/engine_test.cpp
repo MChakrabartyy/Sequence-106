@@ -383,6 +383,19 @@ static void binance_losses() {
   CHECK(hollow.trust() == Trust::InDoubt && hollow.report().missing == 0);
   CHECK(gap_of(hollow.report()).cause == Cause::Unreadable);
 
+  // An unreadable event newer than the snapshot spoils it. A later snapshot does not need it.
+  const std::string damaged = R"({"e":"depthUpdate","E":1,"s":"AB","U":11,"u":11,"b":[["9","1"]],"a":[["12","x"]]})" "\n";
+  const std::string next = R"({"e":"depthUpdate","E":2,"s":"AB","U":12,"u":12,"b":[["8","1"]],"a":[]})" "\n";
+  const auto fetched = [](const char* at) {
+    return std::string(R"({"lastUpdateId":)") + at + R"(,"bids":[["10","1"]],"asks":[["11","1"]]})" "\n";
+  };
+  Capture folded;
+  check_text(folded, damaged + next + fetched("10"));
+  CHECK(folded.trust() != Trust::Trusted && !has(folded.sound(), "depthUpdate"));
+  Capture later;
+  check_text(later, damaged + next + fetched("10") + fetched("11"));
+  CHECK(later.trust() == Trust::Trusted && later.report().trusted_through == 12u);
+
   int snapshots_used = 0;
   for (unsigned run = 0; run < 300; ++run) {
     Market market{std::mt19937(run), {}};
