@@ -333,15 +333,17 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
     // The snapshot usually arrives after events that are newer than it. Those
     // events are put back on top, as Binance's own instructions say to.
     std::size_t from = entries_.size();
-    while (from > 0 && !entries_[from - 1].message.out_of_band &&
-           entries_[from - 1].message.last > *snapshot_at)
+    while (from > 0 && (entries_[from - 1].message.out_of_band ||
+                        entries_[from - 1].message.last > *snapshot_at))
       --from;
     for (std::size_t i = from; i < entries_.size(); ++i) {
       const Message& event = entries_[i].message;
-      if (event.last <= message.last) continue;
+      if (event.out_of_band || event.last <= message.last) continue;
       if (event.first > message.last + 1) break;
       message.changes.insert(message.changes.end(), event.changes.begin(), event.changes.end());
       message.last = event.last;
+      // With an unreadable event on top, this is no book to start again from.
+      message.damaged = message.damaged || event.damaged;
     }
     return add(std::move(message), offset, line.size(), from);
   }
@@ -521,7 +523,9 @@ std::string Capture::sound() const {
   std::vector<bool> keep(entries_.size());
   for (std::size_t i = 0; i < entries_.size(); ++i) {
     if (entries_[i].outcome != Outcome::Trusted) continue;
-    for (std::size_t j = entries_[i].folded_from; j <= i; ++j) keep[j] = true;
+    keep[i] = true;
+    for (std::size_t j = entries_[i].folded_from; j < i; ++j)
+      if (!entries_[j].message.out_of_band) keep[j] = true;
   }
   std::string text = text_.substr(0, header_length_);
   if (header_length_ > 0) text += '\n';
