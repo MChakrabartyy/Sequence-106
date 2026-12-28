@@ -217,9 +217,22 @@ static void kraken_bad_snapshot() {
   CHECK(mended.trust() == Trust::Trusted && mended.report().doubt_ms == 2000);
 
   // A line cut short may have held a change, and Kraken has no numbers to show it.
-  Capture cut;
-  check_text(cut, snapshot("1", false) + "{\"channel\":\"bo\n");
-  CHECK(cut.trust() == Trust::InDoubt && gap_of(cut.report()).cause == Cause::Unreadable);
+  for (const std::string line :
+       {R"({"channel":"bo)", R"({"channel":"book","type":"update","data":[]})",
+        R"({"channel":"book","type":"update","data":[{"bids":[],"asks":[],"checksum":1}]})",
+        R"({"channel":"book","type":"update","data":[{"symbol":"A/B","bids":[],"asks":[]}]})",
+        R"({"channel":"book","type":"update","data":[{"symbol":"A/B","bids":[{"price":"x","qty":1}],"checksum":1}]})",
+        R"({"data":[]})", "not json"}) {
+    Capture cut;
+    check_text(cut, snapshot("1", false) + line + "\n");
+    CHECK(cut.trust() == Trust::InDoubt && cut.report().gaps.size() == 1);
+    CHECK(gap_of(cut.report()).cause == Cause::Unreadable && cut.unreadable() == 1);
+  }
+  // A heartbeat, or another market's message, is not a fault.
+  Capture other;
+  check_text(other, snapshot("1", false) + R"({"channel":"heartbeat"})" + "\n" +
+                        R"({"channel":"book","type":"update","data":[{"symbol":"C/D","bids":[],"asks":[],"checksum":1}]})" + "\n");
+  CHECK(other.trust() == Trust::Trusted && other.unreadable() == 0);
 }
 
 static void coinbase_connection() {
