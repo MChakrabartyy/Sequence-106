@@ -59,7 +59,7 @@ Each dot is a note in [`docs/architecture`](docs/architecture/README.md): what t
 
 ## Run it
 
-Needs Node 22.13 or later.
+Needs Node 22.18 or later.
 
 ```sh
 npm ci
