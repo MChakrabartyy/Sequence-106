@@ -189,11 +189,16 @@ void Capture::read_line(std::size_t offset, std::size_t length) {
   }
   const std::string_view line = trimmed(std::string_view(text_).substr(offset, length));
   if (line.empty()) return;
+  const auto start = static_cast<std::size_t>(line.data() - text_.data());
+  const std::size_t unreadable = unreadable_;
   if (line.front() == '{') {
-    read_json(line, static_cast<std::size_t>(line.data() - text_.data()));
+    read_json(line, start);
   } else {
-    read_csv(line, static_cast<std::size_t>(line.data() - text_.data()));
+    read_csv(line, start);
   }
+  // Elsewhere a number that was not read shows up as a gap. Kraken has none, so
+  // any line that could not be read may be a change that nothing else reveals.
+  if (format_ == Format::Kraken && unreadable_ > unreadable) add_damaged(line, start);
 }
 
 void Capture::reject(const char* problem) {
@@ -236,10 +241,7 @@ void Capture::add_damaged(std::string_view line, std::size_t offset) {
 void Capture::read_json(std::string_view line, std::size_t offset) {
   yyjson_doc* doc = yyjson_read_opts(const_cast<char*>(line.data()), line.size(),
                                      YYJSON_READ_NUMBER_AS_RAW, nullptr, nullptr);
-  if (!doc) {
-    if (format_ == Format::Kraken) add_damaged(line, offset);
-    return reject("This line is not complete JSON.");
-  }
+  if (!doc) return reject("This line is not complete JSON.");
   yyjson_val* root = yyjson_doc_get_root(doc);
   if (yyjson_obj_get(root, "sequence_num")) {
     if (claim(Format::Coinbase)) read_coinbase(root, line, offset);
@@ -342,6 +344,7 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
 void Capture::read_kraken(yyjson_val* root, std::string_view line, std::size_t offset) {
   yyjson_val* data = yyjson_arr_get_first(yyjson_obj_get(root, "data"));
   if (!data) return reject("This book message has no data.");
+  if (text_at(data, "symbol").empty()) return reject("This book message names no market.");
   if (!chosen(text_at(data, "symbol"))) return;
 
   Message message;
@@ -351,15 +354,10 @@ void Capture::read_kraken(yyjson_val* root, std::string_view line, std::size_t o
   message.snapshot = text_at(root, "type") == "snapshot";
   message.restart = message.snapshot && !entries_.empty();
   if (!read_levels(yyjson_obj_get(data, "bids"), Side::Bid, message.changes) ||
-      !read_levels(yyjson_obj_get(data, "asks"), Side::Offer, message.changes)) {
-    add_damaged(line, offset);
+      !read_levels(yyjson_obj_get(data, "asks"), Side::Offer, message.changes))
     return reject("A price level could not be read exactly.");
-  }
   const auto expected = number_at(data, "checksum");
-  if (!expected || *expected > 0xFFFFFFFFu) {
-    add_damaged(line, offset);
-    return reject("This book message has no checksum.");
-  }
+  if (!expected || *expected > 0xFFFFFFFFu) return reject("This book message has no checksum.");
 
   if (message.snapshot) {
     // The subscription's depth and the market's precision are not in the book
