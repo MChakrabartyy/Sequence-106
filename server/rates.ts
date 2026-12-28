@@ -13,6 +13,9 @@ const DAY = 86_400_000;
  */
 function visitorGroup(address: string): string {
   if (!address.includes(':')) return address;
+  // A server that listens on both sees an IPv4 visitor as ::ffff:203.0.113.7.
+  const mapped = /^::ffff:([\d.]+)$/i.exec(address)?.[1];
+  if (mapped) return mapped;
   const [head = '', tail] = address.split('::');
   const start = head ? head.split(':') : [];
   const end = tail ? tail.split(':') : [];

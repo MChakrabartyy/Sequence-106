@@ -219,6 +219,14 @@ describe('limits', () => {
     expect(counts.map((row) => row.count)).toEqual([1, 2]);
   });
 
+  it('tells IPv4 visitors apart when the server also listens on IPv6', async () => {
+    const site = new Site();
+    for (const address of ['::ffff:203.0.113.1', '203.0.113.1', '::FFFF:198.51.100.2'])
+      await site.visitor(address).send('POST', '/v1/check', lost);
+    const counts = await site.services.db.all<{ count: number }>("SELECT count FROM counters WHERE name LIKE 'check%' AND name NOT LIKE '%everyone' ORDER BY count");
+    expect(counts.map((row) => row.count)).toEqual([1, 2]);
+  });
+
   it('stops for the day when everyone together reaches the total, before reading the file', async () => {
     const site = new Site();
     await site.visitor().send('POST', '/v1/check', lost);
