@@ -339,13 +339,18 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
 
     // The snapshot usually arrives after events that are newer than it. Those
     // events are put back on top, as Binance's own instructions say to.
-    std::size_t from = entries_.size();
-    while (from > 0 && (entries_[from - 1].message.out_of_band ||
-                        entries_[from - 1].message.last > *snapshot_at))
-      --from;
-    for (std::size_t i = from; i < entries_.size(); ++i) {
-      const Message& event = entries_[i].message;
-      if (event.out_of_band || event.last <= message.last) continue;
+    std::size_t first = updates_.size();
+    bool usable = true;
+    while (usable && first > 0 && entries_[updates_[first - 1].index].message.last > *snapshot_at) {
+      --first;
+      usable = ++updates_[first].replays <= kMaxReplays;
+    }
+    // Past that the snapshot is left as old as it is, and the book passes it over.
+    if (!usable) first = updates_.size();
+    const std::size_t from = first < updates_.size() ? updates_[first].index : entries_.size();
+    for (std::size_t i = first; i < updates_.size(); ++i) {
+      const Message& event = entries_[updates_[i].index].message;
+      if (event.last <= message.last) continue;
       if (event.first > message.last + 1) break;
       message.changes.insert(message.changes.end(), event.changes.begin(), event.changes.end());
       message.last = event.last;
@@ -370,6 +375,7 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
     reject("A price level could not be read exactly.");
     message.damaged = true;
   }
+  updates_.push_back({entries_.size()});
   add(std::move(message), line, offset);
 }
 
@@ -487,15 +493,28 @@ void Capture::read_csv(std::string_view line, std::size_t offset) {
 
   // Rows that share a number are one message. The same row twice is a repeat.
   const bool same_number = pending_ && pending_->message.last == *number;
-  const bool repeated = same_number && pending_rows_.contains(std::string(line));
-  if (repeated && pending_->message.snapshot && (action == "snapshot" || action == "empty")) {
-    // Saying a level twice changes nothing. Taken as a new snapshot, this one row
-    // would replace the whole book.
-    pending_->length = offset + line.size() - pending_->offset;
-    return;
-  }
-  if (!same_number || repeated) {
+  if (same_number) {
+    const std::size_t times = pending_rows_[std::string(line)]++;
+    if (times > 0) {
+      // Saying a level of a snapshot twice changes nothing. Any other row that comes
+      // again belongs to a copy of the message, and more of the message may follow.
+      if (action == "snapshot" || action == "empty") return;
+      if (repeats_.size() < times) {
+        Entry copy;
+        copy.message.first = copy.message.last = *number;
+        copy.message.time_ms = pending_->message.time_ms;
+        copy.message.timed = pending_->message.timed;
+        copy.offset = offset;
+        repeats_.push_back(std::move(copy));
+      }
+      Entry& copy = repeats_[times - 1];
+      copy.length = offset + line.size() - copy.offset;
+      if (change) copy.message.changes.push_back(*change);
+      return;
+    }
+  } else {
     flush_csv();
+    pending_rows_[std::string(line)] = 1;
     pending_.emplace();
     pending_->offset = offset;
     pending_->message.first = pending_->message.last = *number;
@@ -505,7 +524,6 @@ void Capture::read_csv(std::string_view line, std::size_t offset) {
   }
   if (problem) pending_->message.damaged = true;
   pending_->length = offset + line.size() - pending_->offset;
-  pending_rows_.emplace(line);
   if (action == "empty" || action == "snapshot") pending_->message.snapshot = true;
   if (change) pending_->message.changes.push_back(*change);
 }
@@ -514,11 +532,15 @@ void Capture::flush_csv() {
   if (!pending_) return;
   Entry entry = std::move(*pending_);
   pending_.reset();
-  pending_rows_.clear();
+  // Not clear(), which takes as long as the largest message so far every time.
+  std::unordered_map<std::string, std::size_t>().swap(pending_rows_);
   Message& message = entry.message;
   message.restart =
       message.snapshot && !entries_.empty() && message.last <= entries_.back().message.last;
   add(std::move(entry.message), entry.offset, entry.length, entries_.size());
+  for (Entry& copy : repeats_)
+    add(std::move(copy.message), copy.offset, copy.length, entries_.size());
+  repeats_.clear();
 }
 
 const Replayer& Capture::at(std::size_t index) {
@@ -533,11 +555,12 @@ const Replayer& Capture::at(std::size_t index) {
 
 std::string Capture::sound() const {
   std::vector<bool> keep(entries_.size());
-  for (std::size_t i = 0; i < entries_.size(); ++i) {
-    if (entries_[i].outcome != Outcome::Trusted) continue;
-    keep[i] = true;
-    for (std::size_t j = entries_[i].folded_from; j < i; ++j)
-      if (!entries_[j].message.out_of_band) keep[j] = true;
+  // From the end, so each entry knows whether a later snapshot needed it.
+  std::size_t needed_from = entries_.size();
+  for (std::size_t i = entries_.size(); i-- > 0;) {
+    const bool trusted = entries_[i].outcome == Outcome::Trusted;
+    keep[i] = trusted || (i >= needed_from && !entries_[i].message.out_of_band);
+    if (trusted) needed_from = std::min(needed_from, entries_[i].folded_from);
   }
   std::string text = text_.substr(0, header_length_);
   if (header_length_ > 0) text += '\n';
