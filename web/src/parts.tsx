@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Book, Gap, History, Report } from '../../shared/engine.ts';
 import type { Loading } from './load.ts';
 import { MarketMap } from './map.tsx';
@@ -37,6 +37,7 @@ export function Timeline({ report, at, onPick, history, onMove }: {
   /** Draws the market itself. Null means that it is still being worked out. */
   history?: History | null; onMove?: (index: number) => void;
 }) {
+  const [under, setUnder] = useState<number | null>(null);
   const timed = report.duration_ms > 0;
   const total = Math.max(1, timed ? report.duration_ms : report.messages);
   const place = (gap: Gap) => {
@@ -46,14 +47,18 @@ export function Timeline({ report, at, onPick, history, onMove }: {
     return { left: `${left}%`, width: `${Math.max(0.4, Math.min(100 - left, ((to - from) / total) * 100))}%` };
   };
   const nothing = report.trusted_through === null;
+  const columns = history?.columns ?? [];
+  const columnAt = (event: MouseEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return Math.min(Math.max(Math.floor(((event.clientX - box.left) / box.width) * columns.length), 0), columns.length - 1);
+  };
+  const pointed = under === null ? undefined : columns[under];
   return (
     <div className="timeline">
       {history && <div className="prices mono" aria-hidden="true">{aligned([shorter(history.high), shorter(history.low)]).map((price) => <span key={price}>{price}</span>)}</div>}
-      <div className={`bar${nothing ? ' doubt' : ''}${history !== undefined ? ' map' : ''}`} onClick={(event) => {
-        if (!history || !onMove || (event.target as Element).closest('button')) return;
-        const box = event.currentTarget.getBoundingClientRect();
-        const column = Math.floor(((event.clientX - box.left) / box.width) * history.columns.length);
-        onMove(history.columns[Math.min(Math.max(column, 0), history.columns.length - 1)]!.at);
+      <div className={`bar${nothing ? ' doubt' : ''}${history !== undefined ? ' map' : ''}`} onPointerMove={(event) => { if (columns.length > 0 && event.pointerType === 'mouse') setUnder(columnAt(event)); }} onPointerLeave={() => setUnder(null)} onClick={(event) => {
+        if (columns.length === 0 || !onMove || (event.target as Element).closest('button')) return;
+        onMove(columns[columnAt(event)]!.at);
       }} role="group" aria-label={nothing ? 'Nothing in this recording can be trusted' : `Timeline with ${plural(report.gap_count, 'doubtful stretch', 'doubtful stretches')}`}>
         {history && <MarketMap history={history} />}
         {!nothing && report.gaps.map((gap, i) =>
@@ -62,6 +67,16 @@ export function Timeline({ report, at, onPick, history, onMove }: {
           ) : (
             <span key={gap.found_index + gap.cause} className="doubt" style={place(gap)} />
           ),
+        )}
+        {pointed && (
+          <div className={`readout mono${under! > columns.length / 2 ? ' before' : ''}`} aria-hidden="true" style={{ left: `${((under! + 0.5) / columns.length) * 100}%` }}>
+            <dl>
+              <dt>{timed ? 'Time' : 'Message'}</dt><dd>{timed ? offset(((under! + 0.5) / columns.length) * total) : count(pointed.at)}</dd>
+              <dt>Offer</dt><dd>{pointed.offer ?? 'none'}</dd>
+              <dt>Bid</dt><dd>{pointed.bid ?? 'none'}</dd>
+            </dl>
+            {!pointed.trusted && <p>In doubt</p>}
+          </div>
         )}
         {at !== undefined && <span className="needle" style={{ left: `${(at / total) * 100}%` }} />}
       </div>

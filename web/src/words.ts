@@ -63,8 +63,8 @@ export function headline(report: Report): string {
   return `You can trust ${percent(report.trusted_share)} of this recording`;
 }
 
-export function explain(report: Report): string {
-  const what = `${report.market === 'CSV' ? 'A CSV file' : `${report.market} from ${FORMATS[report.format]}`}, ${
+export function explain(report: Report, generated = false): string {
+  const what = `${generated ? `Generated sample in ${FORMATS[report.format]} format, ${report.market}` : report.market === 'CSV' ? 'A CSV file' : `${report.market} from ${FORMATS[report.format]}`}, ${
     report.duration_ms > 0 ? lasted(report.duration_ms) : plural(report.messages, 'message')
   }.`;
   if (report.trusted_through === null)

@@ -61,6 +61,7 @@ export function Example() {
         <Ladder title={hurt ? 'If you carry on anyway' : 'Your book'} book={yours} against={captures ? real : undefined} tone={hurt ? 'bad' : 'plain'} />
         <Ladder title="What the market really was" book={real} tone="plain" />
       </div>
+      <p className="wrap cost">Lose one message and a backtest sells 30 at 100.00 to a buyer who had already left. <span>Nothing in the data looks wrong, and the profit was never there.</span></p>
     </div>
   );
 }

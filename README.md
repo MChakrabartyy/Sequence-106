@@ -15,6 +15,7 @@ An exchange sends its order book as a stream of numbered messages. Lose one, and
 - Draws the whole market over time, with the doubtful stretches marked.
 - Rebuilds the book after any message, next to the last book that can be trusted.
 - Exports only the sound parts.
+- Comes with five generated samples in the exchanges' own formats, each with a different fault.
 - Records a live market in the browser, with buttons that lose a message or drop the connection on purpose.
 - Answers from a website, an HTTP API and an MCP server.
 
@@ -54,7 +55,7 @@ Each dot is a note in [`docs/architecture`](docs/architecture/README.md): what t
 | `engine/` | The C++ engine and its tests |
 | `shared/` | The compiled engine, its TypeScript wrapper, and the limits |
 | `server/` | The API and MCP server, for Cloudflare Workers or Node |
-| `web/` | The website, in React |
+| `web/` | The website, in React, built to [`docs/DESIGN.md`](docs/DESIGN.md) |
 | `test/`, `e2e/` | Tests of the server, and of the website in a browser |
 
 ## Run it

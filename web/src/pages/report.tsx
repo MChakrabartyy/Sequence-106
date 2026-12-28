@@ -5,19 +5,19 @@ import { LIMITS } from '../../../shared/limits.ts';
 import { api } from '../api.ts';
 import { openCapture } from '../engine.ts';
 import { COLUMNS, ROWS } from '../map.tsx';
-import { type Recording, useCapture, useLoad, useRecording } from '../load.ts';
+import { type Recording, SAMPLES, useCapture, useLoad, useRecording } from '../load.ts';
 import { Copy, Dialog, download, GapTable, Stat, Timeline, useTitle, Waiting } from '../parts.tsx';
 import { go, Link } from '../router.tsx';
 import { removeLocal, updateLocal } from '../store.ts';
 import { count, day, explain, FORMATS, headline, lasted, percent, plural, size } from '../words.ts';
 
 /** Everything a report says without the recording behind it, as shared links show it. */
-export function ReportBody({ report, replay, history }: { report: Report; replay?: string; history?: History | null }) {
+export function ReportBody({ report, replay, history, generated }: { report: Report; replay?: string; history?: History | null; generated?: boolean }) {
   const timed = report.duration_ms > 0;
   return (
     <>
       <div className="wrap">
-        <p className="lead">{explain(report)}</p>
+        <p className="lead">{explain(report, generated)}</p>
         <Timeline report={report} {...(history !== undefined && { history })} {...(replay && { onPick: (gap) => go(`${replay}?at=${gap.found_index}`), onMove: (index) => go(`${replay}?at=${index}`) })} />
         {history && <p className="legend"><span className="is-offer">Offers</span><span className="is-bid">Bids</span><span className="is-doubt">In doubt</span>Darker means more is resting there. Pick a moment to replay it.</p>}
       </div>
@@ -99,9 +99,12 @@ function Loaded({ recording, reload }: { recording: Recording; reload: () => voi
       {local && report.markets.length > 1 && (
         <p className="wrap"><label className="field inline">Market<select value={report.market} disabled={busy !== null} onChange={(event) => chooseMarket(event.target.value)}>{report.markets.map((market) => <option key={market}>{market}</option>)}</select></label></p>
       )}
-      <ReportBody report={report} replay={`/recordings/${recording.id}/replay`} {...(history !== undefined && { history })} />
+      <ReportBody report={report} generated={recording.place === 'sample'} replay={`/recordings/${recording.id}/replay`} {...(history !== undefined && { history })} />
       {recording.place === 'sample' ? (
-        <p className="wrap foot-note">This recording is made up. Its market is a random walk, and 48 messages were taken out on purpose to show how a report looks.</p>
+        <div className="wrap foot-note">
+          <p>This recording is generated. Its market moves by random steps. {SAMPLES.find((sample) => sample.id === recording.id)?.made}</p>
+          <p>Other samples: {SAMPLES.filter((sample) => sample.id !== recording.id).map((sample, i) => <span key={sample.id}>{i > 0 && ', '}<Link href={`/recordings/${sample.id}`}>{sample.name.toLowerCase()}</Link></span>)}</p>
+        </div>
       ) : (
         <div className="wrap foot-note">
           {local && local.drills > 0 && <p>{plural(local.drills, 'fault')} in this recording {local.drills === 1 ? 'was' : 'were'} made on purpose with the drill buttons.</p>}

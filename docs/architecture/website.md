@@ -10,7 +10,9 @@ A React app that opens a recording, shows its report and market map, and replays
 | `web/src/map.tsx` | Draws the market over time on a canvas |
 | `web/src/engine.ts` | Loads the engine, and feeds it a file in slices so the page stays responsive |
 | `web/src/store.ts` | Recordings kept in this browser, in IndexedDB |
-| `web/src/load.ts` | Finds a recording in the browser, on the server or in the sample |
+| `web/src/load.ts` | Finds a recording in the browser, on the server or among the samples |
+| `web/src/samples.tsx` | Draws the generated samples, which `scripts/make-sample.ts` writes |
+| `web/src/open-file.tsx` | Takes a file from the visitor on the first page and on Recordings |
 | `web/src/api.ts` | Calls to the server |
 
 ## What it talks to

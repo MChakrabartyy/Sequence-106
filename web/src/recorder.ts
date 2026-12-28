@@ -1,6 +1,7 @@
 // Records a public market feed, straight from the exchange to this browser tab.
-import { Capture, type Report } from '../../shared/engine.ts';
+import { Capture, type History, type Report } from '../../shared/engine.ts';
 import { engine } from './engine.ts';
+import { COLUMNS, ROWS } from './map.tsx';
 
 export interface Market { exchange: Exchange; symbol: string }
 export type Exchange = 'coinbase' | 'kraken' | 'binance';
@@ -53,6 +54,8 @@ export interface Progress {
   report: Report | null;
   /** Messages received in each of the last 72 seconds, oldest first. */
   seconds: { messages: number; gap: boolean }[];
+  /** The market so far, with the report from the same moment. */
+  drawn: { report: Report; history: History } | null;
   drills: number;
   bytes: number;
   problem: string | null;
@@ -78,6 +81,8 @@ export class Recorder {
   #now = 0;
   #gaps = 0;
   #drills = 0;
+  #drawn: Progress['drawn'] = null;
+  #drawAt = 0;
   #losing: 'nothing' | 'one' | number = 'nothing';
   #askedAt = 0;
   #heardAt = 0;
@@ -244,7 +249,17 @@ export class Recorder {
     if (this.#seconds.length > WINDOW) this.#seconds.shift();
     if (report.messages > 0 && report.ends !== 'trusted') this.#askAgain();
     if (this.#state === 'recording' && Date.now() - this.#heardAt > 20_000) this.#hangUp();
+    this.#draw(report);
     this.#report(report);
+  }
+
+  /** Draws the market again, less often as a long recording makes that slower. */
+  #draw(report: Report) {
+    const start = performance.now();
+    if (report.messages === 0 || start < this.#drawAt) return;
+    const history = this.#capture!.history(COLUMNS, ROWS);
+    if (history) this.#drawn = { report, history };
+    this.#drawAt = performance.now() + (performance.now() - start) * 40;
   }
 
   #report(report?: Report) {
@@ -252,6 +267,7 @@ export class Recorder {
       state: this.#state,
       report: report ?? this.#capture?.report() ?? null,
       seconds: [...this.#seconds],
+      drawn: this.#drawn,
       drills: this.#drills,
       bytes: this.#bytes,
       problem: this.#problem,

@@ -130,14 +130,17 @@ test('a live recording catches a lost message and a dropped connection', async (
   const seen = await coinbase(page);
   await page.goto('/record');
   await page.getByRole('button', { name: 'Start recording' }).click();
-  await expect(page.getByRole('status')).toHaveText('Trusted');
+  await expect(page.getByTestId('state')).toHaveText('Trusted');
   await page.waitForTimeout(3200);
   await page.getByRole('button', { name: 'Lose one message' }).click();
   await expect(page.getByText('The last gap was repaired by a new snapshot')).toBeVisible({ timeout: 10_000 });
   expect(seen.snapshots).toBe(2);
+  // The market is drawn while it is being recorded.
+  await expect(page.locator('.live-map canvas')).toBeVisible();
+  await expect(page.locator('.live-map .doubt')).not.toHaveCount(0);
   await page.getByRole('button', { name: 'Drop the connection' }).click();
   await expect.poll(() => seen.connections).toBe(2);
-  await expect(page.getByRole('status')).toHaveText('Trusted', { timeout: 10_000 });
+  await expect(page.getByTestId('state')).toHaveText('Trusted', { timeout: 10_000 });
 
   // Leaving by accident asks first.
   page.once('dialog', (dialog) => dialog.dismiss());
@@ -155,7 +158,7 @@ test('a Binance recording joins its snapshot to its stream', async ({ page }) =>
   await page.goto('/record');
   await page.getByLabel('Exchange').selectOption('binance');
   await page.getByRole('button', { name: 'Start recording' }).click();
-  await expect(page.getByRole('status')).toHaveText('Trusted', { timeout: 10_000 });
+  await expect(page.getByTestId('state')).toHaveText('Trusted', { timeout: 10_000 });
   await page.getByRole('button', { name: 'Stop and check' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/Nothing is missing|You can trust/);
 });
@@ -171,8 +174,44 @@ test('the market map leads to the moment that was picked', async ({ page }) => {
   await expect(page.getByText('You can trust this book.')).toBeVisible();
 });
 
+test('the first page explains each gap in a whole market, and leads to it', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.wide canvas')).toBeVisible();
+  await expect(page.locator('.notes li')).toHaveCount(3);
+  await page.getByRole('link', { name: '41 messages lost at 04:35' }).click();
+  await expect(page).toHaveURL(/sample\/replay\?at=\d+$/);
+  await expect(page.getByText('41 messages never arrived.')).toBeVisible();
+
+  // Pointing at the market reads it.
+  if (test.info().project.name === 'laptop') {
+    await page.goto('/');
+    await page.locator('.wide .bar').hover({ position: { x: 300, y: 150 } });
+    await expect(page.locator('.readout')).toContainText(/Offer41\d\.\d+/);
+  }
+
+  // A file can be opened from here too.
+  await page.goto('/');
+  await page.getByTestId('file').setInputFiles({ name: 'example.csv', mimeType: 'text/csv', buffer: EXAMPLE });
+  await expect(page.getByText('106 never arrived')).toBeVisible();
+});
+
+test('every sample shows its market and says that it is generated', async ({ page }) => {
+  await page.goto('/recordings');
+  await expect(page.locator('.samples canvas')).toHaveCount(5);
+  await expect(page.locator('.samples')).toContainText('Complete, 2,888 messages in Coinbase format');
+  await page.getByRole('link', { name: 'Losses only a checksum shows' }).click();
+  await expect(page.getByText('Generated sample in Kraken format')).toBeVisible();
+  await expect(page.getByText('The exchange’s checksum did not match the book')).toHaveCount(2);
+});
+
+test('a link to part of a page goes to that part', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'How it was measured' }).click();
+  await expect(page.getByRole('heading', { name: 'How it was measured' })).toBeInViewport();
+});
+
 test('every page works from the keyboard and at its own address', async ({ page }) => {
-  for (const [path, heading] of [['/recordings', 'Recordings'], ['/recordings/sample', 'You can trust 95.2%'], ['/recordings/sample/replay?at=1045', 'DEMO-USD'], ['/record', 'Record a market'], ['/api', 'Check a feed'], ['/data', 'What happens to your data'], ['/no/such/page', 'This page never arrived']] as const) {
+  for (const [path, heading] of [['/recordings', 'Recordings'], ['/recordings/sample', 'You can trust 95.2%'], ['/recordings/sample/replay?at=1045', 'DEMO-USD'], ['/record', 'Record a market'], ['/api', 'Check a feed'], ['/recordings/sample-fall', 'You can trust 89.4%'], ['/recordings/sample-drop', 'You can trust 89.5%'], ['/recordings/sample-checksum', 'You can trust 93.2%'], ['/recordings/sample-whole', 'Nothing is missing'], ['/recordings/sample-none', 'Nothing here'], ['/data', 'What happens to your data'], ['/limits', 'What it can and cannot see'], ['/no/such/page', 'This page never arrived']] as const) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toContainText(heading);
   }
