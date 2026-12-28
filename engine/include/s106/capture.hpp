@@ -62,6 +62,9 @@ class Capture {
     add(std::move(message), offset, line.size(), entries_.size());
   }
   void reject(const char* problem);
+  // A line that may have changed the book but could not be read, where no number
+  // would show that it is missing.
+  void add_damaged(std::string_view line, std::size_t offset);
   bool chosen(std::string_view market);
   bool claim(Format format);
   std::int64_t now() const { return entries_.empty() ? 0 : entries_.back().message.time_ms; }
@@ -86,6 +89,7 @@ class Capture {
   std::size_t header_length_ = 0;
   std::optional<Entry> pending_;     // CSV rows that share a number
   std::unordered_set<std::string> pending_rows_;
+  bool next_damaged_ = false;        // a row without a number may belong to it
 
   std::size_t kraken_depth_ = 0;
   int kraken_price_decimals_ = 0;

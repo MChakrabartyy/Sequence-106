@@ -21,7 +21,7 @@ An exchange sends its order book as a stream of numbered messages. Lose one, and
 ## What it does not do
 
 - It cannot bring back a lost message or guess what it said.
-- It cannot count what Kraken lost, because Kraken does not number its messages.
+- It cannot count what Kraken lost, because Kraken does not number its messages. Kraken's checksum covers the ten best prices a side, so a loss deeper in the book can go unseen.
 - It cannot tell that messages are missing after the last one in a file.
 - It does not trade, predict or advise, and it does not republish exchange data.
 

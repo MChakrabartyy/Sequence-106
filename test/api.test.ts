@@ -184,7 +184,12 @@ describe('limits', () => {
     const site = new Site();
     const greedy = site.visitor();
     const statuses = [];
-    for (let i = 0; i <= LIMITS.rates.check.each; ++i) statuses.push((await greedy.send('POST', '/v1/check', lost)).status);
+    const noon = site.now;
+    for (let i = 0; i <= LIMITS.rates.check.each; ++i) {
+      if (i % 90 === 0) site.now += 60_000; // Slow enough for the limit on each minute.
+      statuses.push((await greedy.send('POST', '/v1/check', lost)).status);
+    }
+    site.now = noon;
     expect(statuses.slice(0, -1).every((status) => status === 200)).toBe(true);
     const refused = await greedy.send('POST', '/v1/check', lost);
     expect(refused.status).toBe(429);
@@ -237,8 +242,14 @@ describe('limits', () => {
   });
 });
 
-it('answers health and its own description without touching the database', async () => {
-  const broken = { vaults: () => { throw new Error('used'); }, db: { all: () => Promise.reject(new Error('used')), batch: () => Promise.reject(new Error('used')) } };
-  for (const path of ['/v1/health', '/v1/openapi.json'])
-    expect((await answer(broken, new Request(ORIGIN + path), { address: 'a' }))?.status).toBe(200);
+it('limits a burst on every address, health and wrong keys included', async () => {
+  const site = new Site();
+  const path = ['/v1/health', '/v1/openapi.json', '/v1/recordings', '/v1/nowhere'];
+  const from = (address: string, i: number) =>
+    answer(site.services, new Request(ORIGIN + path[i % path.length], { headers: { authorization: 'Bearer wrong' } }), { address });
+  for (let i = 0; i < LIMITS.requestsEachMinute; ++i) expect((await from('198.51.100.9', i))!.status).not.toBe(429);
+  for (let i = 0; i < path.length; ++i) expect((await from('198.51.100.9', i))!.status).toBe(429);
+  expect((await from('198.51.100.10', 0))!.status).toBe(200);
+  site.now += 60_000;
+  expect((await from('198.51.100.9', 0))!.status).toBe(200);
 });

@@ -42,6 +42,7 @@ export const CAUSES: Record<Cause, string> = {
   checksum: 'Checksum did not match',
   impossible: 'A level went below zero',
   no_snapshot: 'No starting snapshot',
+  unreadable: 'Message could not be read',
 };
 
 export const numbers = (gap: Gap) => {
@@ -69,7 +70,7 @@ export function explain(report: Report): string {
   if (report.trusted_through === null)
     return `${what} It never says what the book held to begin with, so the changes in it have nothing to build on. Record again from a snapshot.`;
   if (report.gap_count === 0)
-    return `${what} ${report.counts_missing ? 'Every number follows the one before it' : 'The rebuilt book agreed with the exchange after every message'}, so every price can be trusted.`;
+    return `${what} ${report.counts_missing ? 'Every number follows the one before it, so every price can be trusted.' : 'The ten best prices a side agreed with the exchange after every message. Its checksum covers no more than that, so a loss deeper in the book could go unseen.'}`;
   const lost = report.missing > 0 ? ` lost ${plural(report.missing, report.missing_unit === 'updates' ? 'update' : 'message')} and` : '';
   const doubt = report.duration_ms > 0 ? ` for ${lasted(report.doubt_ms)}` : ` for ${plural(report.in_doubt, 'message')}`;
   return `${what} ${plural(report.gap_count, 'gap')}${lost} left the book in doubt${doubt}.`;

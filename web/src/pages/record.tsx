@@ -33,12 +33,12 @@ export function RecordPage() {
         <p className="quiet">
           {exchange === 'coinbase' ? 'Coinbase numbers every message, so a gap shows exactly what was lost.'
             : exchange === 'binance' ? 'Binance numbers every update, so a gap shows exactly what was lost. It is blocked in some countries.'
-            : 'Kraken sends a checksum with every message instead of a number. A loss shows as a mismatch, but not how much was lost.'}
+            : 'Kraken sends a checksum with every message instead of a number. It covers the ten best prices a side, so a loss there shows as a mismatch, but a loss deeper in the book can go unseen.'}
         </p>
         </div>
         <ul className="claims">
           <li><strong>Checked as it arrives</strong><span>Each message is checked the moment it comes in, and a gap is repaired with a new snapshot.</span></li>
-          <li><strong>Break it on purpose</strong><span>Lose a message or drop the connection, and see how quickly it is caught.</span></li>
+          <li><strong>Break it on purpose</strong><span>Lose messages or drop the connection, and see how quickly it is caught.</span></li>
           <li><strong>Stop when you like</strong><span>You get a report and a replay. A recording holds up to {size(MAX_BYTES)}, and stays in this browser.</span></li>
         </ul>
       </form>
@@ -122,7 +122,7 @@ function Live({ recorder: { market }, onEnd }: { recorder: Recorder; onEnd: () =
             : 'Make a fault and watch it being caught. The report will say that you made it.'}</p>
         </div>
         <p className="actions">
-          <button type="button" className="button" disabled={!recording || !report?.messages} onClick={() => running.current?.loseOne()}>Lose one message</button>
+          <button type="button" className="button" disabled={!recording || !report?.messages} onClick={() => running.current?.lose()}>{feed.loseFor ? 'Lose a second of messages' : 'Lose one message'}</button>
           <button type="button" className="button" disabled={!recording || !report?.messages} onClick={() => running.current?.dropConnection()}>Drop the connection</button>
         </p>
       </div>

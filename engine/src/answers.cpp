@@ -71,6 +71,7 @@ const char* cause_name(Cause cause) {
     case Cause::Checksum: return "checksum";
     case Cause::Impossible: return "impossible";
     case Cause::NoSnapshot: return "no_snapshot";
+    case Cause::Unreadable: return "unreadable";
   }
   return "";
 }
@@ -187,8 +188,10 @@ std::string report_json(const Capture& capture) {
   if (duration > 0) {
     share = 1 - static_cast<double>(std::min(report.doubt_ms, duration)) /
                     static_cast<double>(duration);
-  } else if (report.received > 0) {
-    share = 1 - static_cast<double>(report.in_doubt) / static_cast<double>(report.received);
+  } else if (report.received > report.ignored) {
+    // Repeated and late messages changed nothing, so they are not counted.
+    share = 1 - static_cast<double>(report.in_doubt) /
+                    static_cast<double>(report.received - report.ignored);
   }
 
   Writer out('{');

@@ -4,6 +4,7 @@ import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
 import { sha256 } from './secrets.ts';
 
+const MINUTE = 60_000;
 const DAY = 86_400_000;
 
 /**
@@ -24,13 +25,26 @@ const COUNT = `INSERT INTO counters (name, count, expires_ms) VALUES (?1, 1, ?2)
   ON CONFLICT (name) DO UPDATE SET count = count + 1 WHERE count < ?3
   RETURNING count`;
 
+/** Hashed with the day, so no address is kept and none can be followed. */
+const visitorName = async (address: string, day: number) =>
+  (await sha256(`${day} ${visitorGroup(address)}`)).slice(0, 24);
+
+/** Counts a request of any kind. Called before anything else is done for it. */
+export async function admit(db: Db, visitor: string, now: number): Promise<void> {
+  const minute = Math.floor(now / MINUTE);
+  const next = (minute + 1) * MINUTE;
+  const who = await visitorName(visitor, Math.floor(now / DAY));
+  if (!(await db.all(COUNT, `minute ${minute} ${who}`, next, LIMITS.requestsEachMinute)).length)
+    throw new ApiError(429, 'too_many_requests', 'Too many requests. Wait a minute.', Math.ceil((next - now) / 1000));
+  await spend(db, 'request', visitor, now);
+}
+
 export async function spend(db: Db, rate: Rate, visitor: string, now: number): Promise<void> {
   const { each, total } = LIMITS.rates[rate];
   const day = Math.floor(now / DAY);
   const midnight = (day + 1) * DAY;
   const wait = Math.ceil((midnight - now) / 1000);
-  // Hashed with the day, so no address is kept and none can be followed.
-  const who = (await sha256(`${day} ${visitorGroup(visitor)}`)).slice(0, 24);
+  const who = await visitorName(visitor, day);
 
   // The visitor's own limit comes first, so one visitor cannot use up the total.
   if (!(await db.all(COUNT, `${rate} ${day} ${who}`, midnight, each)).length)

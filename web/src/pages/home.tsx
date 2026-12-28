@@ -12,7 +12,7 @@ const DOES_NOT = [
   ['Bring back a lost message', 'Nor guess what it said.'],
   ['Place trades, predict prices or give advice', 'It only says whether the data is whole.'],
   ['Sell or republish exchange data', 'Shared reports leave out every price.'],
-  ['Count what Kraken lost', 'Kraken does not number its messages, so only the damage shows.'],
+  ['Count what Kraken lost', 'Kraken does not number its messages. Its checksum covers the ten best prices a side, so a loss deeper in the book can go unseen.'],
 ];
 
 const List = ({ title, items, tone }: { title: string; items: string[][]; tone: string }) => (

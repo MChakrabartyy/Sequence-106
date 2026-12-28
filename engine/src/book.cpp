@@ -235,17 +235,40 @@ Report Replayer::report() const {
   return report;
 }
 
+namespace {
+
+// Why a message cannot be used as a new starting book, if it cannot.
+std::optional<Cause> fault_in(const Message& message) {
+  if (message.damaged) return Cause::Unreadable;
+  if (!message.snapshot) return std::nullopt;
+  Book book;
+  for (const Change& change : message.changes)
+    if (!book.apply(change)) return Cause::Impossible;
+  book.trim(message.depth);
+  if (message.checksum && book.checksum(message.checksum->price_decimals,
+                                        message.checksum->size_decimals) != message.checksum->value)
+    return Cause::Checksum;
+  return std::nullopt;
+}
+
+}  // namespace
+
 Outcome Replayer::push(const Message& message) {
+  // Settled first, so a bad snapshot never replaces the last book worth trusting.
+  const auto fault = fault_in(message);
   const bool first_message = next_index_ == 0;
   now_ms_ = std::max(now_ms_, message.time_ms);
   if (!message.out_of_band) ++report_.received;
   if (first_message) last_trusted_ms_ = doubt_since_ms_ = message.time_ms;
 
   if (message.restart) {
-    doubt(Cause::Restart, message.first);
+    // Without numbers, a new snapshot asked for after a mismatch looks like a new
+    // connection. It ends that gap, and is not a second one.
+    if (!fault && (!message.checksum || trust_ == Trust::Trusted))
+      doubt(Cause::Restart, message.first);
     last_seen_.reset();
     book_at_.reset();
-  } else if (first_message && !message.snapshot) {
+  } else if (first_message && !message.snapshot && !fault) {
     doubt(Cause::NoSnapshot, message.first);
   }
 
@@ -281,7 +304,9 @@ Outcome Replayer::push(const Message& message) {
     last_seen_ = message.last;
   }
 
-  if (message.snapshot) {
+  if (fault) {
+    doubt(*fault, message.first);
+  } else if (message.snapshot) {
     repair(message);
     book_at_.reset();
   }
@@ -318,8 +343,10 @@ Outcome Replayer::push(const Message& message) {
     report_.trusted_through = book_at_;
     last_trusted_ms_ = message.time_ms;
   } else {
-    for (const Change& change : message.changes) assumed_.apply(change);
-    assumed_.trim(message.depth);
+    if (!(fault && message.snapshot)) {
+      for (const Change& change : message.changes) assumed_.apply(change);
+      assumed_.trim(message.depth);
+    }
     if (!message.out_of_band) ++report_.in_doubt;
   }
   ++next_index_;

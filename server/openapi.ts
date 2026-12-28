@@ -90,7 +90,7 @@ export const openapi = (origin: string) => ({
       Format: { type: 'string', enum: ['coinbase', 'binance', 'kraken', 'csv'] },
       Ends: { type: 'string', enum: ['trusted', 'in_doubt', 'no_snapshot'] },
       Gap: object({
-        cause: { type: 'string', enum: ['missing', 'restart', 'checksum', 'impossible', 'no_snapshot'] },
+        cause: { type: 'string', enum: ['missing', 'restart', 'checksum', 'impossible', 'no_snapshot', 'unreadable'] },
         first: whole, last: whole, count: whole, found_at: whole, found_index: whole, start_ms: whole,
         repaired_by: orNull('integer'), repaired_index: orNull('integer'), repaired_ms: orNull('integer'),
         levels_compared: whole, levels_wrong: whole, price_error: text,

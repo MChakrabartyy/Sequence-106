@@ -49,6 +49,8 @@ struct Message {
   // The feed began again on a new connection. Whatever was sent in between is
   // lost, and nothing says how much that was.
   bool restart = false;
+  // Part of it could not be read, so what it did to the book is not known.
+  bool damaged = false;
   std::vector<Change> changes;
   std::optional<Checksum> checksum;
   std::size_t depth = 0;  // keep only this many levels a side; 0 keeps all
@@ -89,6 +91,7 @@ enum class Cause : std::uint8_t {
   Checksum,    // the exchange's checksum disagreed with the book
   Impossible,  // a level would have gone below zero
   NoSnapshot,  // the recording began without a starting book
+  Unreadable,  // part of a message could not be read
 };
 
 // How far a book built without the lost messages had drifted from the real one,

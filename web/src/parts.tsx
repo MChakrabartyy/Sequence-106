@@ -212,5 +212,6 @@ function Happened({ gap }: { gap: Gap }) {
     case 'checksum': return <>The exchange’s checksum did not match the book</>;
     case 'impossible': return <>A level would have gone below zero</>;
     case 'no_snapshot': return <>The recording began without a snapshot</>;
+    case 'unreadable': return <>Part of a message could not be read</>;
   }
 }

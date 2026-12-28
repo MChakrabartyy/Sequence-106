@@ -145,6 +145,32 @@ static void csv_rules() {
   check_text(bad, example() + "x,1,add,bid,1,1\n108,1,add,bid,0.000000001,1\n");
   CHECK(bad.unreadable() == 2 && bad.first_unreadable_line() == 10);
 
+  // One bad row spoils the whole message, until the next snapshot.
+  const std::string open = "seq,action,side,price,size\n1,snapshot,bid,10,1\n1,snapshot,offer,11,1\n";
+  for (const std::string row : {"2,set,bid,9,x\n", "x,set,bid,9,1\n", "2,put,bid,9,1\n", "2,set,both,9,1\n"}) {
+    for (const bool before : {true, false}) {
+      const std::string good = "2,set,bid,9,1\n";
+      const std::string both = open + (before ? row + good : good + row) + "3,set,bid,8,1\n";
+      Capture partial;
+      check_text(partial, both);
+      const Report report = partial.report();
+      CHECK(partial.trust() != Trust::Trusted && partial.unreadable() == 1);
+      CHECK(report.missing == 0 && report.gaps.back().cause == Cause::Unreadable);
+      CHECK(!has(partial.sound(), "\n2,") && !has(partial.sound(), "\n3,"));
+      Capture mended;
+      check_text(mended, both + "4,snapshot,bid,10,1\n");
+      CHECK(mended.trust() == Trust::Trusted);
+    }
+  }
+
+  // Repeats say nothing about how much can be trusted.
+  std::string repeats = "seq,action,side,price,size\n";
+  for (int i = 0; i < 100; ++i) repeats += "1,set,bid,10,1\n";
+  Capture never;
+  check_text(never, repeats);
+  CHECK(never.report().ignored == 99);
+  CHECK(has(report_json(never), "\"trusted_share\":0.000000"));
+
   Capture nonsense;
   check_text(nonsense, "hello\nworld\n");
   CHECK(nonsense.entries().empty() && nonsense.unreadable() == 2);
@@ -161,6 +187,39 @@ static void kraken_published_checksum() {
   check_text(capture, R"({"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD","bids":[{"price":45283.5,"qty":0.1},{"price":45283.4,"qty":1.54582015},{"price":45282.1,"qty":0.1},{"price":45281.0,"qty":0.1},{"price":45280.3,"qty":1.54592586},{"price":45279.0,"qty":7.99e-2},{"price":45277.6,"qty":0.03310103},{"price":45277.5,"qty":0.3},{"price":45277.3,"qty":1.54602737},{"price":45276.6,"qty":0.15445238}],"asks":[{"price":45285.2,"qty":0.001},{"price":45286.4,"qty":1.54571953},{"price":45286.6,"qty":1.54571109},{"price":45289.6,"qty":1.5456091100},{"price":45290.2,"qty":0.1589066},{"price":45291.8,"qty":1.54553491},{"price":45294.7,"qty":0.04454749},{"price":45296.1,"qty":0.3538},{"price":45297.5,"qty":0.09945542},{"price":45299.5,"qty":0.18772827}],"checksum":3310070434}]})");
   CHECK(capture.trust() == Trust::Trusted);
   CHECK(capture.report().gaps.empty());
+}
+
+static std::vector<Change> levels_of(const Book& book);
+static std::string levels(const std::vector<Change>& all, Side side);
+static bool same(const Book& a, const Book& b);
+
+// A snapshot that disagrees with its own checksum replaces nothing.
+static void kraken_bad_snapshot() {
+  Book book;
+  book.apply({Side::Bid, true, dec("10"), dec("1")});
+  book.apply({Side::Offer, true, dec("11"), dec("1")});
+  const auto snapshot = [&](const std::string& second, bool wrong) {
+    const auto all = levels_of(book);
+    return R"({"channel":"book","type":"snapshot","data":[{"symbol":"A/B","timestamp":"2026-12-24T00:00:0)" +
+           second + R"(.0Z","bids":)" + levels(all, Side::Bid) + ",\"asks\":" +
+           levels(all, Side::Offer) + ",\"checksum\":" +
+           std::to_string(book.checksum(0, 0) + (wrong ? 1 : 0)) + "}]}\n";
+  };
+  Capture capture;
+  check_text(capture, snapshot("1", false) + snapshot("2", true));
+  const Report report = capture.report();
+  CHECK(capture.trust() == Trust::InDoubt);
+  CHECK(report.gaps.size() == 1 && gap_of(report).cause == Cause::Checksum);
+  CHECK(!gap_of(report).repaired_index && report.doubt_ms == 1000);
+  CHECK(same(capture.at(1).trusted(), book));
+  Capture mended;
+  check_text(mended, snapshot("1", false) + snapshot("2", true) + snapshot("3", false));
+  CHECK(mended.trust() == Trust::Trusted && mended.report().doubt_ms == 2000);
+
+  // A line cut short may have held a change, and Kraken has no numbers to show it.
+  Capture cut;
+  check_text(cut, snapshot("1", false) + "{\"channel\":\"bo\n");
+  CHECK(cut.trust() == Trust::InDoubt && gap_of(cut.report()).cause == Cause::Unreadable);
 }
 
 static void coinbase_connection() {
@@ -344,10 +403,13 @@ static void kraken_losses() {
       auto changes = snapshot ? levels_of(market.book) : market.step();
       market.book.trim(10);
       if (i > 0 && market.random() % 40 == 0) continue;
+      const bool doubted = capture.trust() == Trust::InDoubt;
+      const std::size_t gaps = capture.report().gaps.size();
       capture.feed(std::string(R"({"channel":"book","type":")") +
                    (snapshot ? "snapshot" : "update") + R"(","data":[{"symbol":"A/B","bids":)" +
                    levels(changes, Side::Bid) + ",\"asks\":" + levels(changes, Side::Offer) +
                    ",\"checksum\":" + std::to_string(market.book.checksum(1, 8)) + "}]}\n");
+      if (doubted && snapshot) CHECK(capture.report().gaps.size() == gaps);
       // Kraken's own checksum is what the engine relies on, so a loss that
       // changed nothing visible is not a fault.
       if (capture.trust() == Trust::Trusted)
@@ -414,6 +476,7 @@ int main() {
   market_history();
   csv_rules();
   kraken_published_checksum();
+  kraken_bad_snapshot();
   coinbase_connection();
   coinbase_losses();
   binance_losses();

@@ -122,6 +122,7 @@ function Player({ recording, capture }: { recording: Recording; capture: Capture
               : gapHere.cause === 'missing' ? `${plural(gapHere.count!, report.missing_unit === 'updates' ? 'update' : 'message')} never arrived. Every price is in doubt until the next snapshot.`
               : gapHere.cause === 'restart' ? 'The connection dropped. Every price is in doubt until the next snapshot.'
               : gapHere.cause === 'checksum' ? 'The exchange’s checksum disagrees with this book. Every price is in doubt until the next snapshot.'
+              : gapHere.cause === 'unreadable' ? 'Part of a message could not be read. Every price is in doubt until the next snapshot.'
               : 'A level would have gone below zero, so something is missing. Every price is in doubt until the next snapshot.'}
           </p>
           <div className="books">

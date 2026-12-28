@@ -225,10 +225,21 @@ void Capture::add(Message message, std::size_t offset, std::size_t length,
   entries_.push_back(std::move(entry));
 }
 
+void Capture::add_damaged(std::string_view line, std::size_t offset) {
+  Message message;
+  message.first = message.last = entries_.size() + 1;
+  message.time_ms = now();
+  message.damaged = true;
+  add(std::move(message), line, offset);
+}
+
 void Capture::read_json(std::string_view line, std::size_t offset) {
   yyjson_doc* doc = yyjson_read_opts(const_cast<char*>(line.data()), line.size(),
                                      YYJSON_READ_NUMBER_AS_RAW, nullptr, nullptr);
-  if (!doc) return reject("This line is not complete JSON.");
+  if (!doc) {
+    if (format_ == Format::Kraken) add_damaged(line, offset);
+    return reject("This line is not complete JSON.");
+  }
   yyjson_val* root = yyjson_doc_get_root(doc);
   if (yyjson_obj_get(root, "sequence_num")) {
     if (claim(Format::Coinbase)) read_coinbase(root, line, offset);
@@ -340,10 +351,15 @@ void Capture::read_kraken(yyjson_val* root, std::string_view line, std::size_t o
   message.snapshot = text_at(root, "type") == "snapshot";
   message.restart = message.snapshot && !entries_.empty();
   if (!read_levels(yyjson_obj_get(data, "bids"), Side::Bid, message.changes) ||
-      !read_levels(yyjson_obj_get(data, "asks"), Side::Offer, message.changes))
+      !read_levels(yyjson_obj_get(data, "asks"), Side::Offer, message.changes)) {
+    add_damaged(line, offset);
     return reject("A price level could not be read exactly.");
+  }
   const auto expected = number_at(data, "checksum");
-  if (!expected || *expected > 0xFFFFFFFFu) return reject("This book message has no checksum.");
+  if (!expected || *expected > 0xFFFFFFFFu) {
+    add_damaged(line, offset);
+    return reject("This book message has no checksum.");
+  }
 
   if (message.snapshot) {
     // The subscription's depth and the market's precision are not in the book
@@ -409,23 +425,32 @@ void Capture::read_csv(std::string_view line, std::size_t offset) {
                : std::string_view{};
   };
   const auto number = parse_integer<std::uint64_t>(cell(columns_.seq));
-  if (!number || *number > kMaxNumber) return reject("seq is not a whole number.");
+  if (!number || *number > kMaxNumber) {
+    // It may be a row of the message before it or of the one after.
+    if (pending_) pending_->message.damaged = true;
+    next_damaged_ = true;
+    return reject("seq is not a whole number.");
+  }
   const auto action = cell(columns_.action);
 
   std::optional<Change> change;
+  const char* problem = nullptr;
   if (action != "empty") {
     const bool absolute = action == "set" || action == "snapshot";
     const bool removes = action == "cancel" || action == "fill";
-    if (!absolute && !removes && action != "add")
-      return reject("action must be add, cancel, fill, set, snapshot or empty.");
     const auto side = parse_side(cell(columns_.side));
     const auto price = parse_decimal(cell(columns_.price));
     const auto size = parse_decimal(cell(columns_.size));
-    if (!side) return reject("side must be bid or offer.");
-    if (!price || !size || *size < 0)
-      return reject("The price or size could not be read exactly.");
-    change = Change{*side, absolute, *price, removes ? -*size : *size};
+    if (!absolute && !removes && action != "add")
+      problem = "action must be add, cancel, fill, set, snapshot or empty.";
+    else if (!side)
+      problem = "side must be bid or offer.";
+    else if (!price || !size || *size < 0)
+      problem = "The price or size could not be read exactly.";
+    else
+      change = Change{*side, absolute, *price, removes ? -*size : *size};
   }
+  if (problem) reject(problem);
 
   // Rows that share a number are one message. The same row twice is a repeat.
   const bool same_number = pending_ && pending_->message.last == *number;
@@ -437,7 +462,10 @@ void Capture::read_csv(std::string_view line, std::size_t offset) {
     pending_->message.first = pending_->message.last = *number;
     const auto time = parse_integer<std::int64_t>(cell(columns_.time));
     pending_->message.time_ms = time.value_or(now());
+    pending_->message.damaged = next_damaged_;
+    next_damaged_ = false;
   }
+  if (problem) pending_->message.damaged = true;
   pending_->length = offset + line.size() - pending_->offset;
   pending_rows_.emplace(line);
   if (action == "empty" || action == "snapshot") pending_->message.snapshot = true;

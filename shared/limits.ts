@@ -24,9 +24,11 @@ export const LIMITS = {
   keepMs: 30 * DAY,
   keepSharedMs: 180 * DAY,
 
+  /** Requests of any kind from one visitor in one minute. */
+  requestsEachMinute: 100,
   /** How often a day, for one visitor and for everyone together. */
   rates: {
-    request: { each: 2_000, total: 20_000 },
+    request: { each: 1_000, total: 10_000 },
     check: { each: 200, total: 2_000 },
     save: { each: 20, total: 300 },
     workspace: { each: 5, total: 200 },

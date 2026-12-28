@@ -12,6 +12,8 @@ interface Feed {
   /** Sent on opening, and again after `stop` to ask for a new snapshot. */
   start(symbol: string): object[];
   stop(symbol: string): object[];
+  /** What the drill loses, if one message could go unseen. */
+  loseFor?: number;
   /** Where the snapshot is fetched from, if it does not come down the stream. */
   snapshot?(symbol: string): string;
 }
@@ -30,6 +32,7 @@ export const FEEDS: Record<Exchange, Feed> = {
   },
   kraken: {
     name: 'Kraken',
+    loseFor: 1_000,
     markets: ['BTC/USD', 'ETH/USD', 'SOL/USD', 'XRP/USD', 'ADA/USD'],
     address: () => 'wss://ws.kraken.com/v2',
     start: (symbol) => [{ method: 'subscribe', params: { channel: 'book', symbol: [symbol], depth: 100 } }],
@@ -75,7 +78,7 @@ export class Recorder {
   #now = 0;
   #gaps = 0;
   #drills = 0;
-  #skipNext = false;
+  #losing: 'nothing' | 'one' | number = 'nothing';
   #askedAt = 0;
   #heardAt = 0;
   #retries = 0;
@@ -96,9 +99,9 @@ export class Recorder {
     this.#report();
   }
 
-  /** Leaves out the next message, as a bad connection would. */
-  loseOne() {
-    this.#skipNext = true;
+  /** Leaves out the next message, or a second of them, as a bad connection would. */
+  lose() {
+    this.#losing = this.#feed.loseFor ? Date.now() + this.#feed.loseFor : 'one';
     this.#drills += 1;
   }
   dropConnection() {
@@ -174,9 +177,10 @@ export class Recorder {
     this.#retries = 0;
     this.#heardAt = Date.now();
     // Only a message that carries the book is worth losing.
-    if (this.#skipNext && /l2_data|depthUpdate|"book"/.test(data)) {
-      this.#skipNext = false;
-      return;
+    if (this.#losing !== 'nothing' && /l2_data|depthUpdate|"book"/.test(data)) {
+      const lost = this.#losing === 'one' || Date.now() < this.#losing;
+      if (this.#losing === 'one' || !lost) this.#losing = 'nothing';
+      if (lost) return;
     }
     this.#keep(data);
     if (first && this.#feed.snapshot) this.#fetchSnapshot();

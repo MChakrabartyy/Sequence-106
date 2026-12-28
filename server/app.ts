@@ -5,12 +5,14 @@ import { LIMITS } from '../shared/limits.ts';
 import { ApiError } from './errors.ts';
 import { answerMcp, MCP_MAX_REQUEST } from './mcp.ts';
 import { openapi } from './openapi.ts';
-import { spend } from './rates.ts';
+import { admit, spend } from './rates.ts';
 import * as service from './service.ts';
 
 export interface Caller {
   /** The visitor's address, as the host saw it. Never read from a header a visitor can set. */
   address: string;
+  /** The entry point has counted this request already. */
+  counted?: boolean;
 }
 
 const COOKIE = 's106';
@@ -67,13 +69,17 @@ export async function answer(services: service.Services, request: Request, calle
   try {
     return await route(services, request, caller, url);
   } catch (error) {
-    if (error instanceof ApiError) {
-      return json({ error: { code: error.code, message: error.message } }, error.status,
-        error.retryAfter === undefined ? {} : { 'retry-after': String(error.retryAfter) });
-    }
-    console.error(error);
-    return json({ error: { code: 'internal', message: 'Something went wrong on our side. Nothing was saved.' } }, 500);
+    return failure(error);
   }
+}
+
+export function failure(error: unknown): Response {
+  if (error instanceof ApiError) {
+    return json({ error: { code: error.code, message: error.message } }, error.status,
+      error.retryAfter === undefined ? {} : { 'retry-after': String(error.retryAfter) });
+  }
+  console.error(error);
+  return json({ error: { code: 'internal', message: 'Something went wrong on our side. Nothing was saved.' } }, 500);
 }
 
 async function route(services: service.Services, request: Request, caller: Caller, url: URL): Promise<Response> {
@@ -86,11 +92,10 @@ async function route(services: service.Services, request: Request, caller: Calle
     return method === verb && wanted.length === parts.length && wanted.every((part, i) => part === '*' || part === parts[i]);
   };
 
-  // These two are fixed text, so they never reach the database.
+  if (!caller.counted) await admit(db, caller.address, now);
   if (at('GET', 'health')) return json({ ok: true });
   if (at('GET', 'openapi.json')) return json(openapi(url.origin), 200, { 'cache-control': 'public, max-age=3600' });
 
-  await spend(db, 'request', caller.address, now);
   const spendCheck = () => spend(db, 'check', caller.address, now);
 
   if (url.pathname === '/mcp') {

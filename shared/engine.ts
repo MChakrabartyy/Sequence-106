@@ -2,7 +2,7 @@
 // here, so they cannot disagree about a capture.
 
 export type Format = 'coinbase' | 'binance' | 'kraken' | 'csv' | 'unknown';
-export type Cause = 'missing' | 'restart' | 'checksum' | 'impossible' | 'no_snapshot';
+export type Cause = 'missing' | 'restart' | 'checksum' | 'impossible' | 'no_snapshot' | 'unreadable';
 export type Outcome = 'trusted' | 'in_doubt' | 'no_snapshot' | 'ignored';
 
 export interface Gap {
