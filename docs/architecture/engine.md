@@ -34,4 +34,4 @@ Nothing. It is called by the [website](website.md), the [recorder](recorder.md) 
 - A line it cannot read is counted and reported with its line number. If the line may have changed the book, the book is put in doubt.
 - Kraken's checksum covers the ten best prices a side. A loss deeper than that can go unseen, and the website says so.
 - It cannot know about messages lost after the last one in a file.
-- It does not limit its own memory. Its callers do, using the numbers in [limits](limits.md).
+- It does not choose its own memory limit. Its caller hands it memory with a fixed maximum, using the numbers in [limits](limits.md), and it stops when that runs out.
