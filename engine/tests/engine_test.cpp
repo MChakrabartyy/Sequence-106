@@ -171,6 +171,15 @@ static void csv_rules() {
     CHECK(twice.at(1).trusted().bids().size() == 2 && twice.at(1).trusted().offers().size() == 1);
   }
 
+  // Rows that follow a repeated one still belong to the message.
+  Capture partly;
+  check_text(partly, open + "2,set,bid,10,2\n2,set,bid,10,2\n2,set,offer,11,5\n3,set,bid,9,1\n");
+  CHECK(partly.trust() == Trust::Trusted && partly.report().ignored == 1);
+  CHECK(partly.at(partly.entries().size() - 1).trusted().offers().begin()->second == parse_decimal("5"));
+  Capture again;
+  check_text(again, partly.sound());
+  CHECK(again.at(again.entries().size() - 1).trusted().offers().begin()->second == parse_decimal("5"));
+
   // Zero is a time like any other.
   Capture zero;
   check_text(zero, "seq,time_ms,action,side,price,size\n1,0,set,bid,9,1\n2,1000,snapshot,bid,10,1\n3,2000,set,bid,9,1\n");
@@ -416,6 +425,22 @@ static void binance_losses() {
   Capture later;
   check_text(later, damaged + next + fetched("10") + fetched("11"));
   CHECK(later.trust() == Trust::Trusted && later.report().trusted_through == 12u);
+
+  // A file full of old snapshots must not make the engine copy the same updates for ever.
+  std::string stale = fetched("10");
+  for (int i = 11; i < 211; ++i) {
+    const auto id = std::to_string(i);
+    stale += R"({"e":"depthUpdate","E":)" + id + R"(,"s":"AB","U":)" + id + R"(,"u":)" + id +
+             R"(,"b":[["9","1"]],"a":[]})" "\n";
+  }
+  for (int i = 0; i < 200; ++i) stale += fetched("10");
+  Capture bounded;
+  check_text(bounded, stale);
+  std::size_t copied = 0;
+  for (const Entry& entry : bounded.entries())
+    if (entry.message.out_of_band) copied += entry.message.changes.size() - 2;
+  CHECK(copied == 5 * 200);
+  CHECK(bounded.trust() == Trust::Trusted && bounded.report().trusted_through == 210u);
 
   int snapshots_used = 0;
   for (unsigned run = 0; run < 300; ++run) {

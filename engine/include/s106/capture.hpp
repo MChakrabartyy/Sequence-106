@@ -4,7 +4,7 @@
 #include "s106/book.hpp"
 
 #include <memory>
-#include <unordered_set>
+#include <unordered_map>
 
 struct yyjson_val;
 
@@ -90,8 +90,18 @@ class Capture {
   Columns columns_;
   std::size_t header_length_ = 0;
   std::optional<Entry> pending_;     // CSV rows that share a number
-  std::unordered_set<std::string> pending_rows_;
+  std::unordered_map<std::string, std::size_t> pending_rows_;  // and how often each came
+  std::vector<Entry> repeats_;       // copies of the pending message, whole or in part
   bool next_damaged_ = false;        // a row without a number may belong to it
+
+  // Binance updates, and how often each was put back on top of a snapshot. The limit
+  // keeps the work in line with the size of the recording, whatever is in it.
+  struct Update {
+    std::size_t index = 0;
+    int replays = 0;
+  };
+  static constexpr int kMaxReplays = 5;
+  std::vector<Update> updates_;
 
   std::size_t kraken_depth_ = 0;
   int kraken_price_decimals_ = 0;
