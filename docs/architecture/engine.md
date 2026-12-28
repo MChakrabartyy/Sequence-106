@@ -34,4 +34,5 @@ Nothing. It is called by the [website](website.md), the [recorder](recorder.md) 
 - A line it cannot read is counted and reported with its line number. If the line may have changed the book, the book is put in doubt.
 - Kraken's checksum covers the ten best prices a side. A loss deeper than that can go unseen, and the website says so.
 - It cannot know about messages lost after the last one in a file.
+- It puts a Binance update back on top of a late snapshot at most five times, so a file full of old snapshots cannot make it repeat work without end. A snapshot past that is ignored, and the book waits for a newer one.
 - It does not choose its own memory limit. Its caller hands it memory with a fixed maximum, using the numbers in [limits](limits.md), and it stops when that runs out.

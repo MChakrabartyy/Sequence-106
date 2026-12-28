@@ -1,6 +1,6 @@
 # Sequence 106
 
-Finds the market message you never received.
+Finds the market message you never received. **[Open Sequence 106](https://sequence-106.maniishaachakraborty.workers.dev)**
 
 An exchange sends its order book as a stream of numbered messages. Lose one, and every price you work out afterwards may be wrong without looking wrong. Sequence 106 reads a recording of that stream, lists what is missing, shows which prices can still be trusted, measures how wrong they had become, and replays the book message by message.
 
