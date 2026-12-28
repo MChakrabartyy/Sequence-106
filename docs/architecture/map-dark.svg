@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14">
+<rect width="960" height="620" rx="8" fill="#1e1e1e"/>
+<g stroke="#4a4a50" stroke-width="1.2">
+<path d="M588 261L662 366"/>
+<path d="M588 261L654 116"/>
+<path d="M588 261L359 400"/>
+<path d="M588 261L345 145"/>
+<path d="M588 261L508 141"/>
+<path d="M588 261L439 235"/>
+<path d="M654 116L439 235"/>
+<path d="M654 116L662 366"/>
+<path d="M467 364L439 235"/>
+<path d="M467 364L345 145"/>
+<path d="M467 364L296 270"/>
+<path d="M467 364L359 400"/>
+<path d="M467 364L721 532"/>
+<path d="M467 364L508 141"/>
+<path d="M467 364L148 273"/>
+<path d="M467 364L662 366"/>
+<path d="M296 270L359 400"/>
+<path d="M296 270L345 145"/>
+<path d="M296 270L201 36"/>
+<path d="M296 270L238 536"/>
+<path d="M296 270L508 141"/>
+<path d="M296 270L439 235"/>
+<path d="M345 145L148 273"/>
+<path d="M345 145L439 235"/>
+<path d="M345 145L359 400"/>
+<path d="M238 536L359 400"/>
+<path d="M508 141L662 366"/>
+<path d="M508 141L654 116"/>
+<path d="M508 141L345 145"/>
+<path d="M508 141L359 400"/>
+<path d="M439 235L359 400"/>
+<path d="M542 532L662 366"/>
+<path d="M542 532L359 400"/>
+<path d="M542 532L588 261"/>
+<path d="M850 222L588 261"/>
+<path d="M721 532L662 366"/>
+<path d="M110 456L359 400"/>
+<path d="M110 456L148 273"/>
+<path d="M110 456L238 536"/>
+<path d="M201 36L345 145"/>
+</g>
+<g fill="#dadada" text-anchor="middle" stroke="#1e1e1e" stroke-width="4" stroke-linejoin="round" paint-order="stroke">
+<circle stroke="none" cx="588" cy="261" r="15" fill="#f783ac"/><text x="588" y="292">Engine</text>
+<circle stroke="none" cx="662" cy="366" r="13" fill="#74c0fc"/><text x="662" y="395">Website</text>
+<circle stroke="none" cx="654" cy="116" r="10" fill="#74c0fc"/><text x="654" y="142">Recorder</text>
+<circle stroke="none" cx="467" cy="364" r="15" fill="#8ce99a"/><text x="467" y="395">API</text>
+<circle stroke="none" cx="148" cy="273" r="9" fill="#8ce99a"/><text x="148" y="298">MCP server</text>
+<circle stroke="none" cx="359" cy="400" r="17" fill="#8ce99a"/><text x="359" y="433">Vault</text>
+<circle stroke="none" cx="296" cy="270" r="14" fill="#8ce99a"/><text x="296" y="300">Database</text>
+<circle stroke="none" cx="345" cy="145" r="15" fill="#8ce99a"/><text x="345" y="176">Limits</text>
+<circle stroke="none" cx="238" cy="536" r="9" fill="#8ce99a"/><text x="238" y="561">Deployment</text>
+<circle stroke="none" cx="508" cy="141" r="14" fill="#ffc078"/><text x="508" y="171">Flows</text>
+<circle stroke="none" cx="439" cy="235" r="13" fill="#ffc078"/><text x="439" y="264">Security</text>
+<circle stroke="none" cx="542" cy="532" r="9" fill="#b197fc"/><text x="542" y="557">One engine everywhere</text>
+<circle stroke="none" cx="850" cy="222" r="6" fill="#b197fc"/><text x="850" y="244">Doubt until a snapshot</text>
+<circle stroke="none" cx="721" cy="532" r="8" fill="#b197fc"/><text x="721" y="556">Check in the browser first</text>
+<circle stroke="none" cx="110" cy="456" r="9" fill="#b197fc"/><text x="110" y="481">Compute in a Durable Object</text>
+<circle stroke="none" cx="201" cy="36" r="8" fill="#b197fc"/><text x="201" y="60">Count in the database</text>
+<circle stroke="none" cx="40" cy="598" r="6" fill="#f783ac"/><text x="54" y="603" text-anchor="start">The rules</text>
+<circle stroke="none" cx="220" cy="598" r="6" fill="#74c0fc"/><text x="234" y="603" text-anchor="start">In the browser</text>
+<circle stroke="none" cx="400" cy="598" r="6" fill="#8ce99a"/><text x="414" y="603" text-anchor="start">On the server</text>
+<circle stroke="none" cx="580" cy="598" r="6" fill="#ffc078"/><text x="594" y="603" text-anchor="start">Across the system</text>
+<circle stroke="none" cx="760" cy="598" r="6" fill="#b197fc"/><text x="774" y="603" text-anchor="start">Decisions</text>
+</g>
+</svg>
