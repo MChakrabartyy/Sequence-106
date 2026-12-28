@@ -99,7 +99,6 @@ export interface Found {
 }
 
 interface Exports {
-  memory: WebAssembly.Memory;
   _initialize(): void;
   take(size: number): number;
   give_back(address: number): void;
@@ -118,28 +117,41 @@ interface Exports {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+const PAGE = 65_536;
+const INITIAL_PAGES = 64; // What the engine was linked with, 4 MB.
+const MOST_PAGES = 32_768; // The most it was linked for, 2 GB.
+
+/** The capture needs more memory than the engine was given. */
+export class OutOfMemory extends Error {
+  constructor() {
+    super('The engine ran out of memory.');
+  }
+}
+
 /** One capture, in a WebAssembly instance of its own so its memory goes with it. */
 export class Capture {
   readonly #engine: Exports;
+  readonly #memory: WebAssembly.Memory;
   readonly #handle: number;
 
-  private constructor(engine: Exports, market: string) {
+  private constructor(engine: Exports, memory: WebAssembly.Memory, market: string) {
+    this.#memory = memory;
     this.#engine = engine;
     this.#handle = this.#lend(encoder.encode(market), (at, size) => engine.open(at, size));
   }
 
-  static async open(module: WebAssembly.Module, market = ''): Promise<Capture> {
+  /**
+   * With `mostMemory`, in bytes, the engine can never hold more than that. It stops
+   * with a WebAssembly.RuntimeError or OutOfMemory instead, and cannot be used again.
+   */
+  static async open(module: WebAssembly.Module, market = '', mostMemory = MOST_PAGES * PAGE): Promise<Capture> {
+    const memory = new WebAssembly.Memory({ initial: INITIAL_PAGES, maximum: Math.floor(mostMemory / PAGE) });
     const instance = await WebAssembly.instantiate(module, {
-      env: { emscripten_notify_memory_growth() {} },
+      env: { memory, emscripten_notify_memory_growth() {} },
     });
     const engine = instance.exports as unknown as Exports;
     engine._initialize();
-    return new Capture(engine, market);
-  }
-
-  /** Bytes of memory in use. */
-  get memory(): number {
-    return this.#engine.memory.buffer.byteLength;
+    return new Capture(engine, memory, market);
   }
 
   feed(bytes: Uint8Array | string): void {
@@ -173,8 +185,8 @@ export class Capture {
 
   #lend<T>(data: Uint8Array, use: (at: number, size: number) => T): T {
     const at = this.#engine.take(Math.max(data.length, 1));
-    if (at === 0) throw new Error('The engine ran out of memory.');
-    new Uint8Array(this.#engine.memory.buffer, at, data.length).set(data);
+    if (at === 0) throw new OutOfMemory();
+    new Uint8Array(this.#memory.buffer, at, data.length).set(data);
     try {
       return use(at, data.length);
     } finally {
@@ -182,6 +194,6 @@ export class Capture {
     }
   }
   #read(at: number): string {
-    return decoder.decode(new Uint8Array(this.#engine.memory.buffer, at, this.#engine.answer_size()));
+    return decoder.decode(new Uint8Array(this.#memory.buffer, at, this.#engine.answer_size()));
   }
 }

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 
 namespace s106 {
 namespace {
@@ -244,8 +245,11 @@ void Capture::add_damaged(std::string_view line, std::size_t offset) {
 }
 
 void Capture::read_json(std::string_view line, std::size_t offset) {
+  yyjson_read_err error;
   yyjson_doc* doc = yyjson_read_opts(const_cast<char*>(line.data()), line.size(),
-                                     YYJSON_READ_NUMBER_AS_RAW, nullptr, nullptr);
+                                     YYJSON_READ_NUMBER_AS_RAW, nullptr, &error);
+  // Running out of memory stops the engine, and is never blamed on the file.
+  if (!doc && error.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) std::abort();
   if (!doc) return reject("This line is not complete JSON.");
   yyjson_val* root = yyjson_doc_get_root(doc);
   if (yyjson_obj_get(root, "sequence_num")) {

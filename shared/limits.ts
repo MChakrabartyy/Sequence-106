@@ -8,7 +8,7 @@ export const LIMITS = {
   packedBytes: 1.5 * MB,
   /** Unpacked, checked on the server. */
   plainBytes: 16 * MB,
-  /** Many tiny messages need far more memory than their text. */
+  /** The engine cannot go past this. Many tiny messages need far more memory than their text. */
   engineMemory: 64 * 1024 * 1024,
   /** Unpacked, checked in the visitor's own browser. */
   browserBytes: 100 * MB,
