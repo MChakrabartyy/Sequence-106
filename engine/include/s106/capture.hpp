@@ -70,6 +70,7 @@ class Capture {
   std::int64_t now() const { return entries_.empty() ? 0 : entries_.back().message.time_ms; }
 
   void read_coinbase(yyjson_val* root, std::string_view line, std::size_t offset);
+  const char* read_events(yyjson_val* root, Message& message);
   void read_binance(yyjson_val* root, std::string_view line, std::size_t offset);
   void read_kraken(yyjson_val* root, std::string_view line, std::size_t offset);
 

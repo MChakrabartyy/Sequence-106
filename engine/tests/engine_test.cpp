@@ -222,6 +222,8 @@ static void kraken_bad_snapshot() {
         R"({"channel":"book","type":"update","data":[{"bids":[],"asks":[],"checksum":1}]})",
         R"({"channel":"book","type":"update","data":[{"symbol":"A/B","bids":[],"asks":[]}]})",
         R"({"channel":"book","type":"update","data":[{"symbol":"A/B","bids":[{"price":"x","qty":1}],"checksum":1}]})",
+        R"({"channel":"book","data":[{"symbol":"A/B","bids":[],"asks":[],"checksum":1}]})",
+        R"({"channel":"book","type":"update","data":[{"symbol":"A/B","asks":[],"checksum":1}]})",
         R"({"data":[]})", "not json"}) {
     Capture cut;
     check_text(cut, snapshot("1", false) + line + "\n");
@@ -257,6 +259,23 @@ static void coinbase_connection() {
   check_text(late, open + other(1) + other(0) + other(1) + open);
   CHECK(late.report().gaps.size() >= 1 && late.trust() == Trust::Trusted);
   CHECK(late.report().missing == 0);
+
+  // A message whose number was read but whose contents were not. The next number
+  // follows on, so only the message itself can put the book in doubt.
+  for (const std::string rest : {
+           R"("channel":"l2_data"})", R"("channel":"l2_data","events":{}})", R"("events":[]})",
+           R"("channel":"l2_data","events":[{"type":"snapshot","product_id":"A-B"}]})",
+           R"("channel":"l2_data","events":[{"type":"update","product_id":"A-B","updates":{}}]})",
+           R"("channel":"l2_data","events":[{"product_id":"A-B","updates":[]}]})",
+           R"("channel":"l2_data","events":[{"type":"update","updates":[]}]})",
+           R"("channel":"l2_data","events":[{"type":"update","product_id":"A-B","updates":[{"side":"bid","price_level":"x","new_quantity":"1"}]}]})"}) {
+    Capture hollow;
+    check_text(hollow, open + R"({"sequence_num":1,)" + rest + "\n" + other(2));
+    const Report report = hollow.report();
+    CHECK(hollow.trust() == Trust::InDoubt && hollow.unreadable() == 1 && report.missing == 0);
+    CHECK(report.gaps.size() == 1 && gap_of(report).cause == Cause::Unreadable);
+    CHECK(hollow.at(2).trusted().bids().size() == 1);
+  }
 
   Capture absent("C-D");
   check_text(absent, open);
@@ -356,6 +375,14 @@ static void coinbase_losses() {
 }
 
 static void binance_losses() {
+  Capture hollow;
+  check_text(hollow,
+             R"({"lastUpdateId":5,"bids":[["10","1"]],"asks":[["11","1"]]})" "\n"
+             R"({"e":"depthUpdate","E":1,"s":"AB","U":6,"u":7,"b":[["9","1"]]})" "\n"
+             R"({"e":"depthUpdate","E":2,"s":"AB","U":8,"u":9,"b":[],"a":[]})" "\n");
+  CHECK(hollow.trust() == Trust::InDoubt && hollow.report().missing == 0);
+  CHECK(gap_of(hollow.report()).cause == Cause::Unreadable);
+
   int snapshots_used = 0;
   for (unsigned run = 0; run < 300; ++run) {
     Market market{std::mt19937(run), {}};

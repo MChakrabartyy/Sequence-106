@@ -57,7 +57,7 @@ On Cloudflare the engine runs inside a Durable Object, which also stores saved c
 
 ## Run it
 
-Needs Node 22.13 or later.
+Needs Node 22.18 or later.
 
 ```sh
 npm ci

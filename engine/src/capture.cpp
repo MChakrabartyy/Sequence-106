@@ -122,7 +122,6 @@ bool read_pairs(yyjson_val* list, Side side, std::vector<Change>& changes) {
 
 // Reads [{"price":100.01,"qty":2}, ...], the shape Kraken uses.
 bool read_levels(yyjson_val* list, Side side, std::vector<Change>& changes) {
-  if (!list) return true;
   if (!yyjson_is_arr(list)) return false;
   std::size_t index, count;
   yyjson_val* level;
@@ -258,6 +257,43 @@ void Capture::read_json(std::string_view line, std::size_t offset) {
   yyjson_doc_free(doc);
 }
 
+// Returns what could not be read, if anything. An empty answer would otherwise
+// look the same as a message that changes nothing.
+const char* Capture::read_events(yyjson_val* root, Message& message) {
+  const auto channel = text_at(root, "channel");
+  if (channel.empty()) return "This message names no channel.";
+  if (channel != "l2_data") return nullptr;
+  yyjson_val* events = yyjson_obj_get(root, "events");
+  if (!yyjson_is_arr(events)) return "This book message has no events.";
+  std::size_t index, count;
+  yyjson_val* event;
+  yyjson_arr_foreach(events, index, count, event) {
+    const auto market = text_at(event, "product_id");
+    if (market.empty()) return "This book message names no market.";
+    if (!chosen(market)) continue;
+    const auto type = text_at(event, "type");
+    if (type != "snapshot" && type != "update")
+      return "This book message is neither a snapshot nor an update.";
+    if (type == "snapshot") {
+      message.snapshot = true;
+      message.changes.clear();
+    }
+    yyjson_val* updates = yyjson_obj_get(event, "updates");
+    if (!yyjson_is_arr(updates)) return "This book message has no price levels.";
+    std::size_t update_index, update_count;
+    yyjson_val* update;
+    yyjson_arr_foreach(updates, update_index, update_count, update) {
+      const auto side = parse_side(text_at(update, "side"));
+      const auto price = parse_json_decimal(text_at(update, "price_level"));
+      const auto size = parse_json_decimal(text_at(update, "new_quantity"));
+      if (!side || !price || !size || *size < 0)
+        return "A price level could not be read exactly.";
+      message.changes.push_back({*side, true, *price, *size});
+    }
+  }
+  return nullptr;
+}
+
 void Capture::read_coinbase(yyjson_val* root, std::string_view line, std::size_t offset) {
   const auto number = number_at(root, "sequence_num");
   if (!number) return reject("sequence_num is not a whole number.");
@@ -267,26 +303,9 @@ void Capture::read_coinbase(yyjson_val* root, std::string_view line, std::size_t
 
   // Every channel on the connection shares one numbering, so a message for
   // another channel or market still counts, with nothing to apply.
-  if (text_at(root, "channel") == "l2_data") {
-    std::size_t index, count;
-    yyjson_val* event;
-    yyjson_arr_foreach(yyjson_obj_get(root, "events"), index, count, event) {
-      if (!chosen(text_at(event, "product_id"))) continue;
-      if (text_at(event, "type") == "snapshot") {
-        message.snapshot = true;
-        message.changes.clear();
-      }
-      std::size_t update_index, update_count;
-      yyjson_val* update;
-      yyjson_arr_foreach(yyjson_obj_get(event, "updates"), update_index, update_count, update) {
-        const auto side = parse_side(text_at(update, "side"));
-        const auto price = parse_json_decimal(text_at(update, "price_level"));
-        const auto size = parse_json_decimal(text_at(update, "new_quantity"));
-        if (!side || !price || !size || *size < 0)
-          return reject("A price level could not be read exactly.");
-        message.changes.push_back({*side, true, *price, *size});
-      }
-    }
+  if (const char* problem = read_events(root, message)) {
+    reject(problem);
+    message.damaged = true;
   }
 
   // Numbering starts again on a new connection.
@@ -327,7 +346,9 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
     return add(std::move(message), offset, line.size(), from);
   }
 
+  if (text_at(root, "e").empty()) return reject("This message does not say what it is.");
   if (text_at(root, "e") != "depthUpdate") return;
+  if (text_at(root, "s").empty()) return reject("This book message names no market.");
   if (!chosen(text_at(root, "s"))) return;
   const auto first = number_at(root, "U");
   const auto last = number_at(root, "u");
@@ -336,16 +357,21 @@ void Capture::read_binance(yyjson_val* root, std::string_view line, std::size_t 
   message.last = *last;
   message.time_ms = parse_integer<std::int64_t>(text_at(root, "E")).value_or(now());
   if (!read_pairs(yyjson_obj_get(root, "b"), Side::Bid, message.changes) ||
-      !read_pairs(yyjson_obj_get(root, "a"), Side::Offer, message.changes))
-    return reject("A price level could not be read exactly.");
+      !read_pairs(yyjson_obj_get(root, "a"), Side::Offer, message.changes)) {
+    reject("A price level could not be read exactly.");
+    message.damaged = true;
+  }
   add(std::move(message), line, offset);
 }
 
 void Capture::read_kraken(yyjson_val* root, std::string_view line, std::size_t offset) {
-  yyjson_val* data = yyjson_arr_get_first(yyjson_obj_get(root, "data"));
-  if (!data) return reject("This book message has no data.");
+  yyjson_val* list = yyjson_obj_get(root, "data");
+  if (yyjson_arr_size(list) != 1) return reject("This book message does not hold one book.");
+  yyjson_val* data = yyjson_arr_get_first(list);
   if (text_at(data, "symbol").empty()) return reject("This book message names no market.");
   if (!chosen(text_at(data, "symbol"))) return;
+  if (text_at(root, "type") != "snapshot" && text_at(root, "type") != "update")
+    return reject("This book message is neither a snapshot nor an update.");
 
   Message message;
   // Kraken sends no numbers, so messages are counted as they are read.
