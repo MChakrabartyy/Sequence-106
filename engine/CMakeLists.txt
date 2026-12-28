@@ -18,8 +18,9 @@ if(EMSCRIPTEN)
   target_compile_options(engine_wasm PRIVATE -O3 -fno-exceptions)
   # A plain .wasm file with no generated JavaScript, so one small loader works
   # in a browser, in Node and at the edge.
+  # The memory comes from whoever loads it, so each can set a limit of its own.
   target_link_options(engine_wasm PRIVATE -O3 -fno-exceptions --no-entry -sSTANDALONE_WASM
-                      -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=4MB -sSTACK_SIZE=256KB)
+                      -sALLOW_MEMORY_GROWTH -sIMPORTED_MEMORY -sINITIAL_MEMORY=4MB -sSTACK_SIZE=256KB)
   set_target_properties(engine_wasm PROPERTIES OUTPUT_NAME engine SUFFIX .wasm)
 else()
   option(SANITIZE "Build the tests with address and undefined behaviour checks" ON)

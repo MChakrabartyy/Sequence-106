@@ -48,6 +48,17 @@ describe('checking', () => {
     expect(response.status).toBe(413);
   });
 
+  it.each(['', '\n'])('stops one enormous line, however it ends (%j)', async (end) => {
+    const levels = Array.from({ length: 350_000 }, (_, i) => `["${i + 1}","1"]`).join();
+    const line = `{"lastUpdateId":1,"bids":[${levels}],"asks":[]}${end}`;
+    const site = new Site();
+    const response = await site.visitor().send('POST', '/v1/check', await pack(line));
+    expect(response.status).toBe(413);
+    expect((await response.json()).error.code).toBe('too_large');
+    // The next visitor is served as if nothing had happened.
+    expect((await site.visitor().json('POST', '/v1/check', lost)).missing).toBe(1);
+  });
+
   it('refuses an oversized upload that does not say its size', async () => {
     let sent = 0;
     const endless = new ReadableStream({ pull(controller) { sent += 100_000; controller.enqueue(new Uint8Array(100_000)); } });

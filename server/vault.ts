@@ -2,7 +2,7 @@
 // Object, the only place its free plan allows this much computing, and the rest
 // of the service just forwards to it. Everywhere else it runs in the process.
 import { TooLarge, unpack } from '../shared/bytes.ts';
-import { type BookAt, Capture, type Report } from '../shared/engine.ts';
+import { type BookAt, Capture, OutOfMemory, type Report } from '../shared/engine.ts';
 import { LIMITS } from '../shared/limits.ts';
 import type { Row, Value } from './db.ts';
 import { ApiError, notFound } from './errors.ts';
@@ -22,9 +22,6 @@ export interface VaultCalls {
 
 /** Picks a vault by name. A workspace has one of its own. */
 export type Vaults = (name: string) => VaultCalls;
-
-// Small enough that a file cannot run far past a limit before it is noticed.
-const STEP = 256_000;
 
 export class Vault implements VaultCalls {
   readonly #engine: WebAssembly.Module;
@@ -93,21 +90,27 @@ export class Vault implements VaultCalls {
   /** One capture is open at a time, so memory never holds two. */
   #withCapture<T>(bytes: Uint8Array, market: string, use: (capture: Capture) => T): Promise<T> {
     const turn = this.#last.then(async () => {
-      const capture = await Capture.open(this.#engine, market);
+      const capture = await Capture.open(this.#engine, market, LIMITS.engineMemory);
+      const parts = unpack(bytes, LIMITS.plainBytes);
       try {
-        for await (const part of unpack(bytes, LIMITS.plainBytes)) {
-          for (let at = 0; at < part.length; at += STEP) {
-            capture.feed(part.subarray(at, at + STEP));
-            if (capture.memory > LIMITS.engineMemory) throw new TooLarge(LIMITS.plainBytes);
-          }
+        for (;;) {
+          const part = await parts.next().catch((error) => {
+            if (error instanceof TooLarge) throw error;
+            throw new ApiError(400, 'unreadable', 'The gzip data is damaged or incomplete.');
+          });
+          if (part.done) break;
+          capture.feed(part.value);
         }
+        capture.finish();
+        return use(capture);
       } catch (error) {
-        if (error instanceof TooLarge)
+        // The engine stops with a RuntimeError when its memory runs out.
+        if (error instanceof TooLarge || error instanceof OutOfMemory || error instanceof WebAssembly.RuntimeError)
           throw new ApiError(413, 'too_large', 'The capture holds more than the server can check. Check it on the website instead, where nothing is uploaded.');
-        throw new ApiError(400, 'unreadable', 'The gzip data is damaged or incomplete.');
+        throw error;
+      } finally {
+        await parts.return(undefined);
       }
-      capture.finish();
-      return use(capture);
     });
     this.#last = turn.catch(() => {});
     return turn;
